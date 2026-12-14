@@ -218,118 +218,143 @@ class MainActivity : Activity() {
         strength=SeekBar(this).apply { max=100; progress=100 }
     }
 
-    private fun showPresetGallery() {
-        val original = source
-        if (original == null) {
-            android.app.AlertDialog.Builder(this)
-                .setTitle("Preset")
-                .setMessage("Pilih foto terlebih dahulu agar setiap preset dapat ditampilkan sebagai contoh pada fotomu.")
-                .setPositiveButton("OK", null)
-                .show()
-            return
+    // A single app-owned sample image is shared by every preset thumbnail.
+    // It is generated once at a small resolution and never depends on the user's photo.
+    private fun createPresetSample():Bitmap {
+        val w=180; val h=180
+        val bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        val canvas=android.graphics.Canvas(bmp)
+        val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.shader=android.graphics.LinearGradient(0f,0f,w.toFloat(),h.toFloat(),
+            intArrayOf(Color.rgb(236,190,150),Color.rgb(104,139,151),Color.rgb(36,54,69)),
+            null,android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),p); p.shader=null
+        // Stylized portrait illustration: consistent skin, hair, clothing and background colors
+        p.color=Color.rgb(236,211,185); canvas.drawCircle(90f,72f,43f,p)
+        p.color=Color.rgb(48,37,34); canvas.drawOval(46f,20f,134f,91f,p)
+        p.color=Color.rgb(236,190,157); canvas.drawOval(57f,38f,123f,119f,p)
+        p.color=Color.rgb(48,37,34); canvas.drawOval(53f,30f,127f,69f,p)
+        p.color=Color.rgb(55,67,83); canvas.drawOval(28f,119f,152f,230f,p)
+        p.color=Color.rgb(245,220,190); canvas.drawRoundRect(78f,104f,102f,137f,8f,8f,p)
+        p.color=Color.rgb(75,48,42); canvas.drawCircle(76f,77f,3f,p); canvas.drawCircle(104f,77f,3f,p)
+        p.style=android.graphics.Paint.Style.STROKE; p.strokeWidth=2f
+        p.color=Color.rgb(150,82,72); canvas.drawArc(79f,83f,101f,100f,10f,160f,false,p)
+        p.style=android.graphics.Paint.Style.FILL
+        return bmp
+    }
+
+    private fun thumbnailCacheFile(position:Int,name:String):File {
+        val identity=buildString {
+            append(name); append('|')
+            val file=when {
+                position>=xmpStartIndex -> userXmps.getOrNull(position-xmpStartIndex)
+                position>=looks.size+bundledLuts.size -> userLuts.getOrNull(position-looks.size-bundledLuts.size)
+                else -> null
+            }
+            if(file!=null) { append(file.lastModified()); append('|'); append(file.length()) }
         }
+        val digest=java.security.MessageDigest.getInstance("SHA-256")
+            .digest(identity.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val dir=File(cacheDir,"preset-thumbnails").apply { mkdirs() }
+        return File(dir,"$digest.webp")
+    }
 
-        val names = filterNames()
-        val entries = mutableListOf<Pair<Int,String>>()
-        // Keep the gallery focused and fast: 60 built-in looks plus every installed LUT/XMP.
-        for (i in 0 until minOf(24, looks.size)) entries.add(i to names[i])
-        for (i in looks.size until names.size) entries.add(i to names[i])
+    private fun loadOrCreatePresetThumbnail(position:Int,name:String):Bitmap? {
+        val target=thumbnailCacheFile(position,name)
+        if(target.exists()) {
+            BitmapFactory.decodeFile(target.absolutePath)?.let { return it }
+        }
+        val sample=createPresetSample()
+        return try {
+            val rendered=render(sample,position,1f)
+            val thumb=Bitmap.createScaledBitmap(rendered,100,100,true)
+            rendered.recycle()
+            target.outputStream().buffered().use { thumb.compress(Bitmap.CompressFormat.WEBP_LOSSY,78,it) }
+            thumb
+        } finally { sample.recycle() }
+    }
 
-        val scroll = ScrollView(this)
-        val grid = GridLayout(this).apply {
-            columnCount = 3
+    private fun showPresetGallery() {
+        val names=filterNames()
+        val entries=mutableListOf<Pair<Int,String>>()
+        for(i in 0 until minOf(24,looks.size)) entries.add(i to names[i])
+        for(i in looks.size until names.size) entries.add(i to names[i])
+
+        val scroll=ScrollView(this)
+        val grid=GridLayout(this).apply {
+            columnCount=3
             setPadding(dp(8),dp(8),dp(8),dp(8))
-            useDefaultMargins = false
+            useDefaultMargins=false
         }
         scroll.addView(grid)
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("Pilih Preset · Contoh Langsung")
+        val dialog=android.app.AlertDialog.Builder(this)
+            .setTitle("Pilih Preset")
             .setView(scroll)
-            .setNegativeButton("TUTUP", null)
+            .setNegativeButton("TUTUP",null)
             .create()
-
-        val sampleBase = Bitmap.createScaledBitmap(
-            original,
-            (original.width * minOf(72f/original.width,72f/original.height,1f)).toInt().coerceAtLeast(1),
-            (original.height * minOf(72f/original.width,72f/original.height,1f)).toInt().coerceAtLeast(1),
-            true
-        )
-        val cards = mutableListOf<Pair<Int,ImageView>>()
+        val cards=mutableListOf<Triple<Int,String,ImageView>>()
         val thisGalleryToken=galleryToken.incrementAndGet()
         entries.forEach { (position,name) ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
+            val card=LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
                 setPadding(dp(5),dp(5),dp(5),dp(7))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(Color.rgb(35,39,46))
-                    cornerRadius = dp(9).toFloat()
+                background=android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.rgb(35,39,46)); cornerRadius=dp(9).toFloat()
                 }
-                isClickable = true
-                isFocusable = true
+                isClickable=true; isFocusable=true
             }
-            val thumb = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
+            val thumb=ImageView(this).apply {
+                scaleType=ImageView.ScaleType.CENTER_CROP
                 setBackgroundColor(Color.rgb(20,22,26))
-                contentDescription = "Contoh preset $name"
+                contentDescription="Contoh preset $name"
             }
             card.addView(thumb,LinearLayout.LayoutParams(-1,dp(82)))
-            val caption = TextView(this).apply {
-                text = name.removePrefix("LUT: ")
-                textSize = 10f
-                gravity = Gravity.CENTER
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setTextColor(Color.WHITE)
-                setPadding(dp(2),dp(5),dp(2),0)
+            val caption=TextView(this).apply {
+                text=name.removePrefix("LUT: "); textSize=10f; gravity=Gravity.CENTER
+                maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
+                setTextColor(Color.WHITE); setPadding(dp(2),dp(5),dp(2),0)
             }
             card.addView(caption,LinearLayout.LayoutParams(-1,dp(34)))
             card.setOnClickListener {
-                picker.setSelection(position)
-                selectedPresetPosition=position
-                applyFilter()
-                dialog.dismiss()
+                picker.setSelection(position); selectedPresetPosition=position
+                applyFilter(); dialog.dismiss()
             }
-            val params = GridLayout.LayoutParams().apply {
-                width = 0
-                height = dp(128)
-                columnSpec = GridLayout.spec(GridLayout.UNDEFINED,1f)
+            val params=GridLayout.LayoutParams().apply {
+                width=0; height=dp(128)
+                columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f)
                 setMargins(dp(4),dp(4),dp(4),dp(4))
             }
             grid.addView(card,params)
-            cards.add(position to thumb)
+            cards.add(Triple(position,name,thumb))
         }
 
         dialog.setOnDismissListener { galleryToken.incrementAndGet() }
         dialog.setOnShowListener {
-            // Render only while this gallery remains visible; do not let dismissed galleries block the next one.
+            // Display persistent thumbnails immediately; generate only cache misses.
+            cards.forEach { (position,name,view) ->
+                val cached=thumbnailCacheFile(position,name)
+                if(cached.exists()) BitmapFactory.decodeFile(cached.absolutePath)?.let { view.setImageBitmap(it) }
+            }
             thumbnailWorker.execute {
-                try {
-                    cards.forEach { (position,view) ->
-                        if (thisGalleryToken != galleryToken.get() || !dialog.isShowing || isFinishing || isDestroyed) break
-                        try {
-                            val sample = render(sampleBase,position,1f)
-                            val copy = sample.copy(Bitmap.Config.ARGB_8888,false)
-                            sample.recycle()
-                            mainHandler.post {
-                                if (thisGalleryToken != galleryToken.get() || !dialog.isShowing || isFinishing || isDestroyed) {
-                                    copy.recycle()
-                                } else {
-                                    view.setImageBitmap(copy)
-                                }
-                            }
-                        } catch (_:Exception) { }
-                    }
-                } finally {
-                    sampleBase.recycle()
+                cards.forEach { (position,name,view) ->
+                    if(thisGalleryToken!=galleryToken.get() || !dialog.isShowing || isFinishing || isDestroyed) break
+                    val cached=thumbnailCacheFile(position,name)
+                    if(cached.exists()) continue
+                    try {
+                        val bitmap=loadOrCreatePresetThumbnail(position,name) ?: continue
+                        mainHandler.post {
+                            if(thisGalleryToken!=galleryToken.get() || !dialog.isShowing || isFinishing || isDestroyed) {
+                                bitmap.recycle()
+                            } else view.setImageBitmap(bitmap)
+                        }
+                    } catch(_:Exception) { }
                 }
             }
         }
         dialog.show()
-        dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
-            (resources.displayMetrics.heightPixels * 0.82f).toInt()
-        )
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels*.94f).toInt(),
+            (resources.displayMetrics.heightPixels*.82f).toInt())
     }
 
     private fun resetAdjustments() {
