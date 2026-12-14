@@ -27,6 +27,30 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Download licensed filter packs
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/luts/openlutarchive app/src/main/assets/luts/clipabay app/src/main/assets/luts/lightframes
+          curl -fL --retry 3 https://lut.openanthropic.com/download/lut-archive-64-luts.zip -o /tmp/openlutarchive.zip
+          curl -fL --retry 3 https://clipabay.com/downloads/clipabay-free-luts.zip -o /tmp/clipabay.zip
+          curl -fL --retry 3 https://www.lightframes.si/downloads/lightframes-free-presets-luts.zip -o /tmp/lightframes.zip
+          mkdir -p /tmp/lutpacks/openlutarchive /tmp/lutpacks/clipabay /tmp/lutpacks/lightframes
+          unzip -oq /tmp/openlutarchive.zip -d /tmp/lutpacks/openlutarchive
+          unzip -oq /tmp/clipabay.zip -d /tmp/lutpacks/clipabay
+          unzip -oq /tmp/lightframes.zip -d /tmp/lutpacks/lightframes
+          for pack in openlutarchive clipabay lightframes; do
+            find "/tmp/lutpacks/$pack" -type f -iname '*.cube' -exec cp -f {} "app/src/main/assets/luts/$pack/" \;
+          done
+          count=$(find app/src/main/assets/luts -type f -iname '*.cube' | wc -l)
+          echo "Bundled external LUT count: $count"
+          test "$count" -ge 88
+          cat > app/src/main/assets/luts/THIRD_PARTY_LICENSES.txt <<'EOF'
+          Bundled third-party LUT packs:
+          - LUT Archive: 64 .cube LUTs, MIT License. https://lut.openanthropic.com/en/download
+          - Clipabay: 16 .cube LUTs, CC0-1.0. https://clipabay.com/free-luts
+          - Lightframes: 8 .cube LUTs, CC0-1.0. https://www.lightframes.si/free-presets-luts
+          These are bundled for offline use. See the linked source pages for provenance and full license terms.
+          EOF
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK
