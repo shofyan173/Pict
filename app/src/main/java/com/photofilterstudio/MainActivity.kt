@@ -109,7 +109,7 @@ class MainActivity : Activity() {
 
         content.addView(primaryButton("PILIH FOTO DARI GALERI") { choose(10, "image/*") },
             LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(10) })
-        content.addView(secondaryButton("IMPOR LUT / XMP (BISA PILIH BANYAK FILE)") { choose(11, "*/*") },
+        content.addView(secondaryButton("IMPOR LUT / XMP / DNG (BISA PILIH BANYAK FILE)") { choose(11, "*/*") },
             LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(20) })
 
         content.addView(sectionTitle("2. Pilih filter"))
@@ -324,9 +324,27 @@ class MainActivity : Activity() {
                         if(firstXmpName==null) firstXmpName=target.name
                         xmpImported++
                     }
+                    name.endsWith(".dng",true) -> {
+                        // DNG is a RAW/TIFF container. Import only its embedded editable XMP metadata.
+                        val parsed=contentResolver.openInputStream(uri)?.use { parseDngXmp(it) }
+                            ?: error("File DNG tidak dapat dibaca")
+                        val safe=name.substringBeforeLast('.')
+                            .replace(Regex("[^A-Za-z0-9._ -]"),"_").trim()
+                            .ifBlank { "Preset DNG" }
+                        var target=File(userXmpDir,"$safe (DNG).xmp")
+                        var suffix=2
+                        while(target.exists()) {
+                            target=File(userXmpDir,"$safe (DNG $suffix).xmp")
+                            suffix++
+                        }
+                        target.writeText(parsed.second)
+                        parsedXmpCache[target.absolutePath]=parsed.first
+                        if(firstXmpName==null) firstXmpName=target.name
+                        xmpImported++
+                    }
                     else -> {
                         failed++
-                        errors.add("$name: format bukan .CUBE/.XMP")
+                        errors.add("$name: format bukan .CUBE/.XMP/.DNG")
                     }
                 }
             } catch(e:Exception) {
@@ -392,6 +410,62 @@ class MainActivity : Activity() {
             e=p.next()
         }
         return Look("XMP",1f+contrast/100f,1f+saturation/100f,(temp/100f*22+exposure*8).coerceIn(-30f,30f),0f)
+    }
+
+    private fun parseDngXmp(input:java.io.InputStream):Pair<Look,String> {
+        val data=input.readBytes()
+        require(data.size>=8) { "File DNG terlalu kecil" }
+        val little=when {
+            data[0].toInt().toChar()=='I' && data[1].toInt().toChar()=='I' -> true
+            data[0].toInt().toChar()=='M' && data[1].toInt().toChar()=='M' -> false
+            else -> error("Struktur TIFF/DNG tidak dikenali")
+        }
+        fun u16(offset:Int):Int {
+            require(offset>=0 && offset+2<=data.size) { "Metadata DNG tidak lengkap" }
+            val a=data[offset].toInt() and 255
+            val b=data[offset+1].toInt() and 255
+            return if(little) a or (b shl 8) else (a shl 8) or b
+        }
+        fun u32(offset:Int):Long {
+            require(offset>=0 && offset+4<=data.size) { "Metadata DNG tidak lengkap" }
+            val a=data[offset].toLong() and 255L
+            val b=data[offset+1].toLong() and 255L
+            val c=data[offset+2].toLong() and 255L
+            val d=data[offset+3].toLong() and 255L
+            return if(little) a or (b shl 8) or (c shl 16) or (d shl 24)
+                else (a shl 24) or (b shl 16) or (c shl 8) or d
+        }
+        require(u16(2)==42) { "Format TIFF/DNG belum didukung" }
+        val ifd=u32(4)
+        require(ifd<=Int.MAX_VALUE && ifd+2<=data.size) { "Direktori metadata DNG tidak valid" }
+        val start=ifd.toInt()
+        val count=u16(start)
+        require(count<=4096 && start.toLong()+2L+count*12L<=data.size) { "Direktori DNG rusak" }
+        var packet:ByteArray?=null
+        for(i in 0 until count) {
+            val entry=start+2+i*12
+            if(u16(entry)!=700) continue
+            val type=u16(entry+2)
+            val length=u32(entry+4)
+            require(type==1 || type==7) { "Format metadata XMP DNG tidak didukung" }
+            require(length in 1..(2L*1024L*1024L)) { "Ukuran metadata XMP DNG tidak valid" }
+            val offset=if(length<=4) entry+8 else {
+                val pos=u32(entry+8)
+                require(pos<=Int.MAX_VALUE) { "Lokasi metadata DNG tidak valid" }
+                pos.toInt()
+            }
+            require(offset>=0 && offset.toLong()+length<=data.size) { "Metadata XMP DNG terpotong" }
+            packet=data.copyOfRange(offset,offset+length.toInt())
+            break
+        }
+        val xmp=packet ?: error("DNG ini tidak memiliki metadata preset XMP")
+        val xml=xmp.toString(Charsets.UTF_8).trim().trim('\u0000')
+        require(xml.contains("<") && xml.contains("xmp",true)) { "Metadata XMP tidak valid" }
+        val parsed=parseXmp(xml.byteInputStream())
+        val hasSettings=Regex("(?i)(crs:|Contrast2012|Saturation|Exposure2012|Temperature|Tint|Highlights2012|Shadows2012|Whites2012|Blacks2012)")
+            .containsMatchIn(xml)
+        require(hasSettings) { "XMP DNG tidak berisi pengaturan edit yang dikenali" }
+        return parsed to xml
     }
 
     private fun decodeOrientedBitmap(uri:Uri):Bitmap {
