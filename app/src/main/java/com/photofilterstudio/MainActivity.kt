@@ -43,7 +43,7 @@ class MainActivity : Activity() {
     private val bundledLuts:List<String> by lazy { listAssetLuts("luts").sorted() }
     private val bundledCubeCache=mutableMapOf<String,Lut>()
     private val personalPresetIndex:Int get() = looks.size + bundledLuts.size + userLuts.size
-    private fun filterNames():List<String> = looks.map { it.name } + bundledLuts.map { "LUT: " + it.substringAfterLast('/').removeSuffix(".cube") } + userLuts.map { "LUT Saya: " + it.nameWithoutExtension } + "Preset pribadi"
+    private fun filterNames():List<String> = looks.map { it.name } + bundledLuts.map { "LUT: " + it.substringAfterLast('/').removeSuffix(".cube") } + userLuts.map { it.nameWithoutExtension }
     private fun refreshFilterList(selectPosition:Int?=null) {
         picker.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,filterNames())
         if(selectPosition!=null && selectPosition in filterNames().indices) picker.setSelection(selectPosition)
@@ -272,39 +272,64 @@ class MainActivity : Activity() {
 
     private fun importPresets(uris:List<Uri>) {
         var imported=0
+        var failed=0
         var xmpImported=false
-        try {
-            uris.forEach { uri ->
-                val name=displayName(uri)
+        var firstImportedName:String?=null
+        val errors=mutableListOf<String>()
+        uris.distinct().forEach { uri ->
+            val name=displayName(uri)
+            try {
                 when {
                     name.endsWith(".cube",true) -> {
-                        val safe=name.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._ -]"),"_").ifBlank { "LUT" }
+                        // Parse first; only add a valid LUT to the permanent app library.
+                        val parsed=contentResolver.openInputStream(uri)?.use { parseCube(it) }
+                            ?: error("File tidak dapat dibaca")
+                        val safe=name.substringBeforeLast('.')
+                            .replace(Regex("[^A-Za-z0-9._ -]"),"_").trim()
+                            .ifBlank { "LUT" }
                         var target=File(userLutDir,"$safe.cube")
                         var suffix=2
-                        while(target.exists()) { target=File(userLutDir,"$safe ($suffix).cube"); suffix++ }
-                        contentResolver.openInputStream(uri)?.use { parseCube(it) } ?: error("Tidak dapat membaca $name")
-                        contentResolver.openInputStream(uri)?.use { source ->
-                            target.outputStream().buffered().use { dest -> source.copyTo(dest) }
-                        } ?: error("Tidak dapat membaca $name")
+                        while(target.exists()) {
+                            target=File(userLutDir,"$safe ($suffix).cube")
+                            suffix++
+                        }
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            target.outputStream().buffered().use { output -> input.copyTo(output) }
+                        } ?: error("File tidak dapat disalin")
+                        // Keep the validated LUT cached so it is immediately selectable.
+                        bundledCubeCache[target.absolutePath]=parsed
+                        if(firstImportedName==null) firstImportedName=target.name
                         imported++
                     }
                     name.endsWith(".xmp",true) -> {
-                        contentResolver.openInputStream(uri)?.use { xmp=parseXmp(it) } ?: error("Tidak dapat membaca $name")
+                        xmp=contentResolver.openInputStream(uri)?.use { parseXmp(it) }
+                            ?: error("File XMP tidak dapat dibaca")
                         xmpImported=true
                     }
-                    else -> label.text="Dilewati: $name (format tidak didukung)"
+                    else -> {
+                        failed++
+                        errors.add("$name: format bukan .CUBE/.XMP")
+                    }
                 }
+            } catch(e:Exception) {
+                failed++
+                errors.add("$name: ${e.message ?: "gagal dibaca"}")
             }
-            val current=userLuts
-            refreshFilterList(if(imported>0) looks.size+bundledLuts.size+current.size-1 else if(xmpImported) personalPresetIndex else null)
-            label.text=when {
-                imported>0 && xmpImported -> "$imported file LUT masuk Library dan preset XMP dimuat"
-                imported>0 -> "$imported file LUT berhasil disimpan ke Library"
-                xmpImported -> "Preset XMP dibaca (parameter dasar)"
-                else -> "Tidak ada preset yang diimpor"
-            }
-            applyFilter()
-        } catch(e:Exception) { label.text="Gagal impor preset: ${e.message}" }
+        }
+        // Rebuild the spinner after every import, then select the first newly imported LUT.
+        refreshFilterList()
+        val selectedIndex=firstImportedName?.let { addedName ->
+            looks.size+bundledLuts.size+userLuts.indexOfFirst { it.name==addedName }
+        }
+        if(selectedIndex!=null && selectedIndex>=0) picker.setSelection(selectedIndex)
+        else if(xmpImported) picker.setSelection(0)
+        label.text=buildString {
+            append("$imported LUT berhasil masuk Library")
+            if(failed>0) append("; $failed file gagal/dilewati")
+            if(xmpImported) append("; XMP berhasil dibaca")
+            if(errors.isNotEmpty()) append(". ").append(errors.take(3).joinToString(" | "))
+        }
+        if(imported>0 || xmpImported) applyFilter()
     }
 
     private fun deleteSelectedUserLut() {
