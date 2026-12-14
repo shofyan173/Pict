@@ -38,12 +38,14 @@ class MainActivity : Activity() {
     private var saving=false
     private var cube:Lut?=null
     private val userLutDir:File by lazy { File(filesDir,"lut-library").apply { mkdirs() } }
+    private val userXmpDir:File by lazy { File(filesDir,"xmp-library").apply { mkdirs() } }
     private val userLuts:List<File> get() = userLutDir.listFiles { file -> file.isFile && file.extension.equals("cube",true) }?.sortedBy { it.name.lowercase() } ?: emptyList()
-    private var xmp:Look?=null
+    private val userXmps:List<File> get() = userXmpDir.listFiles { file -> file.isFile && file.extension.equals("xmp",true) }?.sortedBy { it.name.lowercase() } ?: emptyList()
+    private val parsedXmpCache=mutableMapOf<String,Look>()
     private val bundledLuts:List<String> by lazy { listAssetLuts("luts").sorted() }
     private val bundledCubeCache=mutableMapOf<String,Lut>()
-    private val personalPresetIndex:Int get() = looks.size + bundledLuts.size + userLuts.size
-    private fun filterNames():List<String> = looks.map { it.name } + bundledLuts.map { "LUT: " + it.substringAfterLast('/').removeSuffix(".cube") } + userLuts.map { it.nameWithoutExtension }
+    private val xmpStartIndex:Int get() = looks.size + bundledLuts.size + userLuts.size
+    private fun filterNames():List<String> = looks.map { it.name } + bundledLuts.map { "LUT: " + it.substringAfterLast('/').removeSuffix(".cube") } + userLuts.map { it.nameWithoutExtension } + userXmps.map { it.nameWithoutExtension }
     private fun refreshFilterList(selectPosition:Int?=null) {
         picker.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,filterNames())
         if(selectPosition!=null && selectPosition in filterNames().indices) picker.setSelection(selectPosition)
@@ -221,7 +223,7 @@ class MainActivity : Activity() {
         val i=if(req==10) Intent(Intent.ACTION_GET_CONTENT).setType(type) else Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type)
         if(req==11) {
             i.setType("*/*")
-            i.putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("text/plain","application/octet-stream","application/xml","text/xml"))
+            // Keep the document picker unrestricted: XMP providers use several MIME types.
             i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -273,8 +275,9 @@ class MainActivity : Activity() {
     private fun importPresets(uris:List<Uri>) {
         var imported=0
         var failed=0
-        var xmpImported=false
+        var xmpImported=0
         var firstImportedName:String?=null
+        var firstXmpName:String?=null
         val errors=mutableListOf<String>()
         uris.distinct().forEach { uri ->
             val name=displayName(uri)
@@ -302,9 +305,24 @@ class MainActivity : Activity() {
                         imported++
                     }
                     name.endsWith(".xmp",true) -> {
-                        xmp=contentResolver.openInputStream(uri)?.use { parseXmp(it) }
+                        // Validate the preset before copying it into persistent app storage.
+                        val parsed=contentResolver.openInputStream(uri)?.use { parseXmp(it) }
                             ?: error("File XMP tidak dapat dibaca")
-                        xmpImported=true
+                        val safe=name.substringBeforeLast('.')
+                            .replace(Regex("[^A-Za-z0-9._ -]"),"_").trim()
+                            .ifBlank { "Preset XMP" }
+                        var target=File(userXmpDir,"$safe.xmp")
+                        var suffix=2
+                        while(target.exists()) {
+                            target=File(userXmpDir,"$safe ($suffix).xmp")
+                            suffix++
+                        }
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            target.outputStream().buffered().use { output -> input.copyTo(output) }
+                        } ?: error("File XMP tidak dapat disalin")
+                        parsedXmpCache[target.absolutePath]=parsed
+                        if(firstXmpName==null) firstXmpName=target.name
+                        xmpImported++
                     }
                     else -> {
                         failed++
@@ -316,20 +334,25 @@ class MainActivity : Activity() {
                 errors.add("$name: ${e.message ?: "gagal dibaca"}")
             }
         }
-        // Rebuild the spinner after every import, then select the first newly imported LUT.
+        // Rebuild the selector and automatically open the first newly imported preset.
         refreshFilterList()
-        val selectedIndex=firstImportedName?.let { addedName ->
+        val selectedCubeIndex=firstImportedName?.let { addedName ->
             looks.size+bundledLuts.size+userLuts.indexOfFirst { it.name==addedName }
         }
-        if(selectedIndex!=null && selectedIndex>=0) picker.setSelection(selectedIndex)
-        else if(xmpImported) picker.setSelection(0)
+        val selectedXmpIndex=firstXmpName?.let { addedName ->
+            xmpStartIndex+userXmps.indexOfFirst { it.name==addedName }
+        }
+        val selectedIndex=selectedCubeIndex?.takeIf { it>=looks.size+bundledLuts.size }
+            ?: selectedXmpIndex?.takeIf { it>=xmpStartIndex }
+        if(selectedIndex!=null) picker.setSelection(selectedIndex)
         label.text=buildString {
-            append("$imported LUT berhasil masuk Library")
+            append("$imported LUT .CUBE berhasil masuk")
+            if(xmpImported>0) append("; $xmpImported preset .XMP berhasil masuk")
+            if(imported+xmpImported==0) append("Tidak ada preset yang berhasil diimpor")
             if(failed>0) append("; $failed file gagal/dilewati")
-            if(xmpImported) append("; XMP berhasil dibaca")
             if(errors.isNotEmpty()) append(". ").append(errors.take(3).joinToString(" | "))
         }
-        if(imported>0 || xmpImported) applyFilter()
+        if(imported>0 || xmpImported>0) applyFilter()
     }
 
     private fun deleteSelectedUserLut() {
@@ -411,8 +434,13 @@ class MainActivity : Activity() {
     }
 
     private fun selectedLook(pos:Int):Look {
-        val personal=pos>=personalPresetIndex
-        return if(personal) xmp?:looks[0] else looks.getOrElse(pos){looks[0]}
+        if(pos>=xmpStartIndex) {
+            val file=userXmps.getOrNull(pos-xmpStartIndex) ?: return looks[0]
+            return parsedXmpCache.getOrPut(file.absolutePath) {
+                file.inputStream().use { parseXmp(it) }
+            }
+        }
+        return looks.getOrElse(pos){looks[0]}
     }
 
     private fun selectedLut(pos:Int):Lut? {
@@ -425,7 +453,6 @@ class MainActivity : Activity() {
                 val file=userLuts[index-bundledLuts.size]
                 bundledCubeCache.getOrPut(file.absolutePath) { file.inputStream().use { parseCube(it) } }
             }
-            pos>=personalPresetIndex -> cube
             else -> null
         }
     }
