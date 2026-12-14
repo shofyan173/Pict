@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     private val thumbnailWorker=Executors.newSingleThreadExecutor()
     private val mainHandler=Handler(Looper.getMainLooper())
     private val renderToken=AtomicInteger(0)
+    private val galleryToken=AtomicInteger(0)
+    private var selectedPresetPosition=0
     private var saving=false
     private val adjustments = linkedMapOf<String, Float>()
     private val adjustmentRanges = linkedMapOf("Exposure" to (-2f..2f), "Brightness" to (-100f..100f), "Contrast" to (-100f..100f), "Highlights" to (-100f..100f), "Shadows" to (-100f..100f), "Whites" to (-100f..100f), "Blacks" to (-100f..100f), "Temperature" to (-100f..100f), "Tint" to (-100f..100f), "Saturation" to (-100f..100f), "Vibrance" to (-100f..100f), "Fade" to (-100f..100f))
@@ -51,7 +53,7 @@ class MainActivity : Activity() {
     private fun filterNames():List<String> = looks.map { it.name } + bundledLuts.map { "LUT: " + it.substringAfterLast('/').removeSuffix(".cube") } + userLuts.map { it.nameWithoutExtension } + userXmps.map { it.nameWithoutExtension }
     private fun refreshFilterList(selectPosition:Int?=null) {
         picker.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,filterNames())
-        if(selectPosition!=null && selectPosition in filterNames().indices) picker.setSelection(selectPosition)
+        if(selectPosition!=null && selectPosition in filterNames().indices) { picker.setSelection(selectPosition); selectedPresetPosition=selectPosition }
     }
     private fun listAssetLuts(path:String):List<String> = (assets.list(path)?: emptyArray()).flatMap { name ->
         val child="$path/$name"
@@ -217,7 +219,7 @@ class MainActivity : Activity() {
     }
 
     private fun showPresetGallery() {
-        val original = previewSource ?: source
+        val original = source
         if (original == null) {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Preset")
@@ -253,6 +255,7 @@ class MainActivity : Activity() {
             true
         )
         val cards = mutableListOf<Pair<Int,ImageView>>()
+        val thisGalleryToken=galleryToken.incrementAndGet()
         entries.forEach { (position,name) ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -283,6 +286,7 @@ class MainActivity : Activity() {
             card.addView(caption,LinearLayout.LayoutParams(-1,dp(34)))
             card.setOnClickListener {
                 picker.setSelection(position)
+                selectedPresetPosition=position
                 applyFilter()
                 dialog.dismiss()
             }
@@ -296,17 +300,19 @@ class MainActivity : Activity() {
             cards.add(position to thumb)
         }
 
+        dialog.setOnDismissListener { galleryToken.incrementAndGet() }
         dialog.setOnShowListener {
-            // Generate actual filtered samples from the selected photo, off the UI thread.
+            // Render only while this gallery remains visible; do not let dismissed galleries block the next one.
             thumbnailWorker.execute {
                 try {
                     cards.forEach { (position,view) ->
+                        if (thisGalleryToken != galleryToken.get() || !dialog.isShowing || isFinishing || isDestroyed) break
                         try {
                             val sample = render(sampleBase,position,1f)
                             val copy = sample.copy(Bitmap.Config.ARGB_8888,false)
                             sample.recycle()
                             mainHandler.post {
-                                if (!dialog.isShowing || isFinishing || isDestroyed) {
+                                if (thisGalleryToken != galleryToken.get() || !dialog.isShowing || isFinishing || isDestroyed) {
                                     copy.recycle()
                                 } else {
                                     view.setImageBitmap(copy)
@@ -865,7 +871,7 @@ class MainActivity : Activity() {
 
     private fun applyFilter() {
         val src=source?:return
-        val pos=picker.selectedItemPosition
+        val pos=selectedPresetPosition
         val amount=strength.progress/100f
         val ticket=renderToken.incrementAndGet()
         label.text="Memproses preview..."
@@ -892,7 +898,7 @@ class MainActivity : Activity() {
         if(src==null){label.text="Pilih foto dahulu";return}
         if(saving)return
         saving=true
-        val pos=picker.selectedItemPosition
+        val pos=selectedPresetPosition
         val amount=strength.progress/100f
         label.text="Menyimpan foto kualitas penuh..."
         worker.execute {
