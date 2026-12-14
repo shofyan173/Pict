@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private var previewSource:Bitmap?=null
     private var output:Bitmap?=null
     private val worker=Executors.newSingleThreadExecutor()
+    private val thumbnailWorker=Executors.newFixedThreadPool(2)
     private val mainHandler=Handler(Looper.getMainLooper())
     private val renderToken=AtomicInteger(0)
     private var saving=false
@@ -204,7 +205,7 @@ class MainActivity : Activity() {
             showPresetGallery()
         }
         bottomItem("CROP") {
-            rotatePhoto90()
+            showCropEditor()
         }
         root.addView(bottom)
         setContentView(root)
@@ -229,7 +230,7 @@ class MainActivity : Activity() {
         val names = filterNames()
         val entries = mutableListOf<Pair<Int,String>>()
         // Keep the gallery focused and fast: 60 built-in looks plus every installed LUT/XMP.
-        for (i in 0 until minOf(60, looks.size)) entries.add(i to names[i])
+        for (i in 0 until minOf(24, looks.size)) entries.add(i to names[i])
         for (i in looks.size until names.size) entries.add(i to names[i])
 
         val scroll = ScrollView(this)
@@ -247,8 +248,8 @@ class MainActivity : Activity() {
 
         val sampleBase = Bitmap.createScaledBitmap(
             original,
-            (original.width.coerceAtMost(120)).coerceAtLeast(1),
-            (original.height.coerceAtMost(120)).coerceAtLeast(1),
+            (original.width * minOf(72f/original.width,72f/original.height,1f)).toInt().coerceAtLeast(1),
+            (original.height * minOf(72f/original.width,72f/original.height,1f)).toInt().coerceAtLeast(1),
             true
         )
         val cards = mutableListOf<Pair<Int,ImageView>>()
@@ -297,7 +298,7 @@ class MainActivity : Activity() {
 
         dialog.setOnShowListener {
             // Generate actual filtered samples from the selected photo, off the UI thread.
-            worker.execute {
+            thumbnailWorker.execute {
                 try {
                     cards.forEach { (position,view) ->
                         try {
@@ -328,6 +329,91 @@ class MainActivity : Activity() {
     private fun resetAdjustments() {
         adjustments.keys.toList().forEach { adjustments[it]=0f }
         applyFilter()
+    }
+
+    private fun showCropEditor() {
+        val bitmap=previewSource ?: source ?: run { label.text="Pilih foto dahulu"; return }
+        val selector=CropSelectorView(this,bitmap)
+        val dialog=android.app.AlertDialog.Builder(this).setTitle("POTONG FOTO")
+            .setView(selector).setNegativeButton("BATAL",null).setPositiveButton("TERAPKAN",null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    val r=selector.bitmapCropRect()
+                    val cropped=Bitmap.createBitmap(bitmap,r[0],r[1],r[2],r[3])
+                    source?.takeIf { it !== bitmap }?.recycle()
+                    previewSource?.takeIf { it !== bitmap && it !== source }?.recycle()
+                    output?.takeIf { it !== bitmap && it !== source && it !== previewSource }?.recycle()
+                    source=cropped;previewSource=makePreview(cropped);output=null
+                    renderToken.incrementAndGet();image.setImageBitmap(previewSource)
+                    dialog.dismiss()
+                    label.text="Crop diterapkan: \${cropped.width} × \${cropped.height}"
+                    applyFilter()
+                } catch(e:Exception) { label.text="Gagal crop: \${e.message}" }
+            }
+        }
+        dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels*.96f).toInt(),
+            (resources.displayMetrics.heightPixels*.78f).toInt())
+    }
+
+    private inner class CropSelectorView(context:android.content.Context,private val bitmap:Bitmap):android.view.View(context) {
+        private val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val rect=android.graphics.RectF(.1f,.1f,.9f,.9f)
+        private val imageRect=android.graphics.RectF()
+        private var mode=0
+        private var lastX=0f
+        private var lastY=0f
+        override fun onDraw(canvas:android.graphics.Canvas) {
+            super.onDraw(canvas)
+            if(width==0||height==0)return
+            val scale=minOf(width.toFloat()/bitmap.width,height.toFloat()/bitmap.height)
+            val w=bitmap.width*scale;val h=bitmap.height*scale
+            imageRect.set((width-w)/2f,(height-h)/2f,(width+w)/2f,(height+h)/2f)
+            canvas.drawColor(Color.rgb(8,9,12));canvas.drawBitmap(bitmap,null,imageRect,paint)
+            val l=imageRect.left+rect.left*imageRect.width();val t=imageRect.top+rect.top*imageRect.height()
+            val r=imageRect.left+rect.right*imageRect.width();val b=imageRect.top+rect.bottom*imageRect.height()
+            paint.color=0x99000000.toInt();paint.style=android.graphics.Paint.Style.FILL
+            canvas.drawRect(imageRect.left,imageRect.top,imageRect.right,t,paint)
+            canvas.drawRect(imageRect.left,b,imageRect.right,imageRect.bottom,paint)
+            canvas.drawRect(imageRect.left,t,l,b,paint);canvas.drawRect(r,t,imageRect.right,b,paint)
+            paint.color=Color.WHITE;paint.style=android.graphics.Paint.Style.STROKE;paint.strokeWidth=dp(2).toFloat()
+            canvas.drawRect(l,t,r,b,paint);paint.style=android.graphics.Paint.Style.FILL
+            listOf(l to t,r to t,l to b,r to b).forEach { (x,y)->canvas.drawCircle(x,y,dp(5).toFloat(),paint) }
+        }
+        override fun onTouchEvent(e:android.view.MotionEvent):Boolean {
+            if(imageRect.width()<=0)return true
+            val x=((e.x-imageRect.left)/imageRect.width()).coerceIn(0f,1f)
+            val y=((e.y-imageRect.top)/imageRect.height()).coerceIn(0f,1f)
+            when(e.action) {
+                android.view.MotionEvent.ACTION_DOWN->{
+                    val cs=listOf(rect.left to rect.top,rect.right to rect.top,rect.left to rect.bottom,rect.right to rect.bottom)
+                    val nearest=cs.indices.minByOrNull { i->kotlin.math.hypot(cs[i].first-x,cs[i].second-y) }?:0
+                    mode=if(kotlin.math.hypot(cs[nearest].first-x,cs[nearest].second-y)<.14f)nearest+1 else 5
+                    lastX=x;lastY=y;return true
+                }
+                android.view.MotionEvent.ACTION_MOVE->{
+                    val dx=x-lastX;val dy=y-lastY
+                    when(mode) {
+                        1->{rect.left=x.coerceAtMost(rect.right-.12f);rect.top=y.coerceAtMost(rect.bottom-.12f)}
+                        2->{rect.right=x.coerceAtLeast(rect.left+.12f);rect.top=y.coerceAtMost(rect.bottom-.12f)}
+                        3->{rect.left=x.coerceAtMost(rect.right-.12f);rect.bottom=y.coerceAtLeast(rect.top+.12f)}
+                        4->{rect.right=x.coerceAtLeast(rect.left+.12f);rect.bottom=y.coerceAtLeast(rect.top+.12f)}
+                        5->{rect.offset(dx,dy);if(rect.left<0)rect.offset(-rect.left,0f);if(rect.top<0)rect.offset(0f,-rect.top);if(rect.right>1)rect.offset(1-rect.right,0f);if(rect.bottom>1)rect.offset(0f,1-rect.bottom)}
+                    }
+                    lastX=x;lastY=y;invalidate();return true
+                }
+                android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->{mode=0;return true}
+            }
+            return true
+        }
+        fun bitmapCropRect():IntArray {
+            val l=(rect.left*bitmap.width).toInt().coerceIn(0,bitmap.width-1)
+            val t=(rect.top*bitmap.height).toInt().coerceIn(0,bitmap.height-1)
+            val r=(rect.right*bitmap.width).toInt().coerceIn(l+1,bitmap.width)
+            val b=(rect.bottom*bitmap.height).toInt().coerceIn(t+1,bitmap.height)
+            return intArrayOf(l,t,r-l,b-t)
+        }
     }
 
     private fun rotatePhoto90() {
@@ -834,6 +920,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         renderToken.incrementAndGet()
         worker.shutdown()
+        thumbnailWorker.shutdownNow()
         super.onDestroy()
     }
 }
