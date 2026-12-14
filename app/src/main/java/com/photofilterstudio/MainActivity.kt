@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     private val mainHandler=Handler(Looper.getMainLooper())
     private val renderToken=AtomicInteger(0)
     private var saving=false
+    private val adjustments = linkedMapOf<String, Float>()
+    private val adjustmentRanges = linkedMapOf("Exposure" to (-2f..2f), "Brightness" to (-100f..100f), "Contrast" to (-100f..100f), "Highlights" to (-100f..100f), "Shadows" to (-100f..100f), "Whites" to (-100f..100f), "Blacks" to (-100f..100f), "Temperature" to (-100f..100f), "Tint" to (-100f..100f), "Saturation" to (-100f..100f), "Vibrance" to (-100f..100f), "Fade" to (-100f..100f))
     private var cube:Lut?=null
     private val userLutDir:File by lazy { File(filesDir,"lut-library").apply { mkdirs() } }
     private val userXmpDir:File by lazy { File(filesDir,"xmp-library").apply { mkdirs() } }
@@ -66,12 +68,12 @@ class MainActivity : Activity() {
 
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(246,247,251))
+            setBackgroundColor(Color.rgb(18,20,24))
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
-            setPadding(dp(18), dp(14), dp(18), dp(24))
+            setPadding(dp(16), dp(14), dp(16), dp(24))
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -90,14 +92,11 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(16))
         })
 
-        content.addView(primaryButton("EDIT VIDEO") {
-            startActivity(Intent(this, VideoEditorActivity::class.java))
-        }, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(18) })
 
         content.addView(sectionTitle("1. Pilih foto"))
         image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(Color.rgb(229,232,239))
+            setBackgroundColor(Color.rgb(32,35,40))
             contentDescription = "Pratinjau foto. Tekan dan tahan untuk melihat foto asli."
             setOnTouchListener { _, event ->
                 when(event.action) {
@@ -137,7 +136,7 @@ class MainActivity : Activity() {
         content.addView(secondaryButton("IMPOR LUT / XMP / DNG (BISA PILIH BANYAK FILE)") { choose(11, "*/*") },
             LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(20) })
 
-        content.addView(sectionTitle("2. Pilih filter"))
+        content.addView(sectionTitle("LOOKS"))
         content.addView(TextView(this).apply {
             text = "Pilih salah satu dari 500 gaya filter atau gunakan preset yang diimpor."
             textSize = 13f
@@ -162,7 +161,7 @@ class MainActivity : Activity() {
         content.addView(secondaryButton("HAPUS LUT SAYA YANG DIPILIH") { deleteSelectedUserLut() },
             LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(18) })
 
-        content.addView(sectionTitle("3. Atur kekuatan filter"))
+        content.addView(sectionTitle("INTENSITAS LOOK"))
         val strengthValue = TextView(this).apply {
             text = "100%"
             textSize = 14f
@@ -186,7 +185,11 @@ class MainActivity : Activity() {
             bottomMargin = dp(20)
         })
 
-        content.addView(sectionTitle("4. Simpan hasil"))
+        content.addView(sectionTitle("LIGHT"))
+        adjustmentRanges.entries.take(7).forEach { (name, range) -> addAdjustmentControl(content, name, range.start, range.endInclusive) }
+        content.addView(sectionTitle("COLOR"))
+        adjustmentRanges.entries.drop(7).forEach { (name, range) -> addAdjustmentControl(content, name, range.start, range.endInclusive) }
+        content.addView(sectionTitle("SIMPAN HASIL"))
         content.addView(primaryButton("SIMPAN JPG") { save() },
             LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(6) })
         content.addView(TextView(this).apply {
@@ -201,12 +204,33 @@ class MainActivity : Activity() {
         setContentView(page)
     }
 
+    private fun addAdjustmentControl(parent: LinearLayout, name: String, min: Float, max: Float) {
+        adjustments.putIfAbsent(name, 0f)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val title = TextView(this).apply { text = name; textSize = 13f; setTextColor(Color.rgb(218,222,229)) }
+        val value = TextView(this).apply { text = "0"; textSize = 12f; gravity = Gravity.END; setTextColor(Color.rgb(160,170,184)) }
+        row.addView(title, LinearLayout.LayoutParams(0, dp(32), 1f)); row.addView(value, LinearLayout.LayoutParams(dp(54), dp(32)))
+        parent.addView(row)
+        val seek = SeekBar(this).apply { max = 200; progress = 100
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val v = min + (max-min) * progress / 200f; adjustments[name] = v
+                    value.text = if (v > 0) "+%.0f".format(v) else "%.0f".format(v)
+                    if (source != null) applyFilter()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        parent.addView(seek, LinearLayout.LayoutParams(-1, dp(38)).apply { bottomMargin = dp(5) })
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun sectionTitle(value: String) = TextView(this).apply {
         text = value
         textSize = 17f
-        setTextColor(Color.rgb(30,39,58))
+        setTextColor(Color.WHITE)
         setTypeface(null, android.graphics.Typeface.BOLD)
         setPadding(0, dp(4), 0, dp(8))
     }
@@ -217,7 +241,7 @@ class MainActivity : Activity() {
         isAllCaps = false
         setTextColor(Color.WHITE)
         background = android.graphics.drawable.GradientDrawable().apply {
-            setColor(Color.rgb(43,102,210))
+            setColor(Color.rgb(65,105,150))
             cornerRadius = dp(12).toFloat()
         }
         minHeight = dp(54)
@@ -229,9 +253,9 @@ class MainActivity : Activity() {
         this.text = text
         textSize = 14f
         isAllCaps = false
-        setTextColor(Color.rgb(39,83,157))
+        setTextColor(Color.rgb(220,225,232))
         background = android.graphics.drawable.GradientDrawable().apply {
-            setColor(Color.rgb(229,237,250))
+            setColor(Color.rgb(48,53,61))
             cornerRadius = dp(12).toFloat()
         }
         minHeight = dp(54)
