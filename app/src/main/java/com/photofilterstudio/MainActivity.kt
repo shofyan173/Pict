@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var picker:Spinner
     private lateinit var strength:SeekBar
     private var source:Bitmap?=null
+    private var previewSource:Bitmap?=null
     private var output:Bitmap?=null
     private val worker=Executors.newSingleThreadExecutor()
     private val mainHandler=Handler(Looper.getMainLooper())
@@ -224,9 +225,13 @@ class MainActivity : Activity() {
                     try {
                         val decoded=decodeOrientedBitmap(uri)
                         mainHandler.post {
+                            source?.takeIf { it!==previewSource }?.recycle()
+                            previewSource?.takeIf { it!==source }?.recycle()
+                            output?.takeIf { it!==source && it!==previewSource }?.recycle()
                             source=decoded
+                            previewSource=makePreview(decoded)
                             output=null
-                            image.setImageBitmap(makePreview(decoded))
+                            image.setImageBitmap(previewSource)
                             label.text="Foto siap: ${decoded.width} × ${decoded.height}"
                             applyFilter()
                         }
@@ -335,13 +340,15 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun render(src:Bitmap,pos:Int,amount:Float):Bitmap {
+    private fun render(src:Bitmap,pos:Int,amount:Float,expectedToken:Int?=null):Bitmap {
         val look=selectedLook(pos)
         val lut=selectedLut(pos)
         val w=src.width; val h=src.height
         val pixels=IntArray(w*h)
         src.getPixels(pixels,0,w,0,0,w,h)
         for(i in pixels.indices) {
+            if(expectedToken!=null && (i and 16383)==0 && expectedToken!=renderToken.get())
+                throw java.util.concurrent.CancellationException("Preview diperbarui")
             val c=pixels[i]
             val r=Color.red(c).toFloat(); val g=Color.green(c).toFloat(); val b=Color.blue(c).toFloat()
             val rgb=lut?.let { l ->
@@ -369,10 +376,10 @@ class MainActivity : Activity() {
         val amount=strength.progress/100f
         val ticket=renderToken.incrementAndGet()
         label.text="Memproses preview..."
-        val preview=makePreview(src)
+        val preview=previewSource?:makePreview(src)
         worker.execute {
             try {
-                val result=render(preview,pos,amount)
+                val result=render(preview,pos,amount,ticket)
                 mainHandler.post {
                     if(ticket==renderToken.get()) {
                         output?.takeIf { it!==source }?.recycle()
