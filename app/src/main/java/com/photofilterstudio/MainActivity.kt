@@ -65,143 +65,187 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(12,14,17)
+        window.navigationBarColor = Color.rgb(12,14,17)
+        window.decorView.systemUiVisibility = 0
 
-        val page = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(18,20,24))
+            setBackgroundColor(Color.rgb(16,18,22))
         }
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = false
-            setPadding(dp(16), dp(14), dp(16), dp(24))
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        fun text(value:String, size:Float=14f, color:Int=Color.WHITE, bold:Boolean=false) =
+            TextView(this).apply {
+                text=value; textSize=size; setTextColor(color)
+                if(bold) setTypeface(null, android.graphics.Typeface.BOLD)
+            }
+        fun action(label:String, callback:()->Unit) = TextView(this).apply {
+            text=label; textSize=13f; gravity=Gravity.CENTER
+            setTextColor(Color.WHITE); setPadding(dp(12),dp(10),dp(12),dp(10))
+            setOnClickListener { callback() }
         }
 
-        content.addView(TextView(this).apply {
-            text = "Photo Filter Studio"
-            textSize = 25f
-            setTextColor(Color.rgb(245,247,250))
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        })
-        content.addView(TextView(this).apply {
-            text = "Edit foto dengan filter favoritmu"
-            textSize = 14f
-            setTextColor(Color.rgb(165,173,185))
-            setPadding(0, dp(4), 0, dp(16))
-        })
+        // Compact Lightroom-inspired top bar.
+        val top = LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+            setPadding(dp(12),dp(4),dp(12),dp(4))
+        }
+        top.addView(action("‹") { finish() }, LinearLayout.LayoutParams(dp(42),dp(48)))
+        top.addView(text("PHOTO FILTER STUDIO",14f,Color.WHITE,true),
+            LinearLayout.LayoutParams(0,dp(48),1f))
+        top.addView(action("RESET") { resetAdjustments() }, LinearLayout.LayoutParams(dp(58),dp(48)))
+        top.addView(action("SIMPAN") { save() }, LinearLayout.LayoutParams(dp(68),dp(48)))
+        root.addView(top)
 
-
-        content.addView(sectionTitle("1. Pilih foto"))
+        val photoStage = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(7,8,10))
+        }
         image = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(Color.rgb(32,35,40))
-            contentDescription = "Pratinjau foto. Tekan dan tahan untuk melihat foto asli."
+            scaleType=ImageView.ScaleType.FIT_CENTER
+            contentDescription="Pratinjau foto. Tekan dan tahan untuk membandingkan foto asli."
             setOnTouchListener { _, event ->
                 when(event.action) {
                     android.view.MotionEvent.ACTION_DOWN -> {
-                        source?.let {
-                            renderToken.incrementAndGet()
-                            setImageBitmap(it)
-                            label.text = "Foto asli — tahan, lalu lepaskan untuk kembali ke preset"
-                        }
+                        source?.let { renderToken.incrementAndGet(); setImageBitmap(it) }
                         true
                     }
-                    android.view.MotionEvent.ACTION_UP,
-                    android.view.MotionEvent.ACTION_CANCEL -> {
-                        if(source!=null) {
-                            setImageBitmap(previewSource)
-                            applyFilter()
-                        }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        if(source!=null) applyFilter()
                         true
                     }
                     else -> true
                 }
             }
         }
-        content.addView(image, LinearLayout.LayoutParams(-1, dp(250)).apply {
-            bottomMargin = dp(8)
-        })
-        label = TextView(this).apply {
-            text = "Belum ada foto. Setelah memilih foto, tekan dan tahan pratinjau untuk melihat foto asli."
-            textSize = 13f
-            setTextColor(Color.rgb(180,188,199))
-            setPadding(dp(2), dp(4), dp(2), dp(12))
+        photoStage.addView(image,FrameLayout.LayoutParams(-1,-1))
+        root.addView(photoStage,LinearLayout.LayoutParams(-1,0,1f))
+
+        label=text("Pilih foto untuk mulai mengedit",12f,Color.rgb(165,172,184))
+        label.setPadding(dp(16),dp(7),dp(16),dp(7))
+        root.addView(label)
+
+        val importRow=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL; setPadding(dp(12),dp(4),dp(12),dp(8))
         }
-        content.addView(label)
+        val pick=primaryButton("＋  PILIH FOTO") { choose(10,"image/*") }
+        importRow.addView(pick,LinearLayout.LayoutParams(0,dp(46),1f).apply { rightMargin=dp(6) })
+        val import=secondaryButton("IMPOR LUT / XMP") { choose(11,"*/*") }
+        importRow.addView(import,LinearLayout.LayoutParams(0,dp(46),1f).apply { leftMargin=dp(6) })
+        root.addView(importRow)
 
-        content.addView(primaryButton("PILIH FOTO DARI GALERI") { choose(10, "image/*") },
-            LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(10) })
-        content.addView(secondaryButton("IMPOR LUT / XMP / DNG (BISA PILIH BANYAK FILE)") { choose(11, "*/*") },
-            LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(20) })
+        val categoryStrip=HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled=false
+            setBackgroundColor(Color.rgb(23,26,31))
+        }
+        val categoryRow=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL; setPadding(dp(8),dp(4),dp(8),dp(4))
+        }
+        categoryStrip.addView(categoryRow)
+        root.addView(categoryStrip)
 
-        content.addView(sectionTitle("LOOKS"))
-        content.addView(TextView(this).apply {
-            text = "Pilih salah satu dari 500 gaya filter atau gunakan preset yang diimpor."
-            textSize = 13f
-            setTextColor(Color.rgb(103,112,129))
-            setPadding(0, 0, 0, dp(8))
-        })
-        picker = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                filterNames())
-            minimumHeight = dp(54)
-            setPadding(dp(10), 0, dp(10), 0)
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
-                override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
-                    applyFilter()
-                }
+        val controlsScroll=ScrollView(this).apply {
+            isFillViewport=true
+            setBackgroundColor(Color.rgb(23,26,31))
+        }
+        val controls=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(18),dp(10),dp(18),dp(16))
+        }
+        controlsScroll.addView(controls)
+        root.addView(controlsScroll,LinearLayout.LayoutParams(-1,dp(230)))
+
+        val groups=linkedMapOf(
+            "LIGHT" to adjustmentRanges.entries.take(7).toList(),
+            "COLOR" to adjustmentRanges.entries.drop(7).take(4).toList(),
+            "EFFECTS" to adjustmentRanges.entries.drop(11).toList()
+        )
+        var activeCategory="LIGHT"
+        fun renderCategory() {
+            controls.removeAllViews()
+            controls.addView(text(activeCategory,12f,Color.rgb(170,181,196),true))
+            controls.addView(text(
+                when(activeCategory) {
+                    "LIGHT" -> "Atur rentang cahaya dan kontras foto."
+                    "COLOR" -> "Atur keseimbangan putih dan intensitas warna."
+                    else -> "Sempurnakan karakter tampilan foto."
+                },12f,Color.rgb(135,145,160)))
+            groups[activeCategory]?.forEach { (name,range) ->
+                addAdjustmentControl(controls,name,range.start,range.endInclusive)
             }
         }
-        content.addView(picker, LinearLayout.LayoutParams(-1, dp(58)).apply {
-            bottomMargin = dp(8)
-        })
-        content.addView(secondaryButton("HAPUS LUT SAYA YANG DIPILIH") { deleteSelectedUserLut() },
-            LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(18) })
-
-        content.addView(sectionTitle("INTENSITAS LOOK"))
-        val strengthValue = TextView(this).apply {
-            text = "100%"
-            textSize = 14f
-            setTextColor(Color.rgb(38,92,190))
-            setTypeface(null, android.graphics.Typeface.BOLD)
+        val categories=listOf("LIGHT","COLOR","EFFECTS")
+        categories.forEach { category ->
+            val tab=action(category) {
+                activeCategory=category
+                renderCategory()
+                categories.forEachIndexed { index,name ->
+                    (categoryRow.getChildAt(index) as? TextView)?.setTextColor(
+                        if(name==activeCategory) Color.WHITE else Color.rgb(135,145,160))
+                }
+            }
+            tab.setTextColor(if(category==activeCategory) Color.WHITE else Color.rgb(135,145,160))
+            categoryRow.addView(tab)
         }
-        content.addView(strengthValue)
-        strength = SeekBar(this).apply {
-            max = 100
-            progress = 100
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, v: Int, user: Boolean) {
-                    strengthValue.text = "$v%"
+        renderCategory()
+
+        val bottom=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER
+            setBackgroundColor(Color.rgb(12,14,17))
+        }
+        fun bottomItem(title:String,callback:()->Unit) {
+            val item=action(title,callback)
+            bottom.addView(item,LinearLayout.LayoutParams(0,dp(58),1f))
+        }
+        bottomItem("EDIT") {
+            categoryStrip.visibility=android.view.View.VISIBLE
+            controlsScroll.visibility=android.view.View.VISIBLE
+            renderCategory()
+        }
+        bottomItem("PRESET") {
+            val names=filterNames()
+            val chooser=android.app.AlertDialog.Builder(this)
+                .setTitle("Pilih preset")
+                .setItems(names.toTypedArray()) { _, which ->
+                    if(which in names.indices) { picker.setSelection(which); applyFilter() }
+                }.create()
+            chooser.show()
+        }
+        bottomItem("CROP") {
+            rotatePhoto90()
+        }
+        root.addView(bottom)
+        setContentView(root)
+
+        // Keep the existing filter engine and preset library available to the new editor.
+        picker=Spinner(this)
+        picker.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,filterNames())
+        strength=SeekBar(this).apply { max=100; progress=100 }
+    }
+
+    private fun resetAdjustments() {
+        adjustments.keys.toList().forEach { adjustments[it]=0f }
+        applyFilter()
+    }
+
+    private fun rotatePhoto90() {
+        val current=source ?: run { label.text="Pilih foto dahulu"; return }
+        worker.execute {
+            try {
+                val matrix=Matrix().apply { postRotate(90f) }
+                val rotated=Bitmap.createBitmap(current,0,0,current.width,current.height,matrix,true)
+                mainHandler.post {
+                    if(isFinishing || isDestroyed) { rotated.recycle(); return@post }
+                    source=rotated
+                    previewSource=makePreview(rotated)
+                    output?.takeIf { it!==current && it!==previewSource }?.recycle()
+                    if(current!==previewSource) current.recycle()
+                    image.setImageBitmap(previewSource)
+                    label.text="Foto diputar 90°"
                     applyFilter()
                 }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
+            } catch(e:Exception) {
+                mainHandler.post { label.text="Gagal memutar foto: ${e.message}" }
+            }
         }
-        content.addView(strength, LinearLayout.LayoutParams(-1, dp(52)).apply {
-            bottomMargin = dp(20)
-        })
-
-        content.addView(sectionTitle("LIGHT"))
-        adjustmentRanges.entries.take(7).forEach { (name, range) -> addAdjustmentControl(content, name, range.start, range.endInclusive) }
-        content.addView(sectionTitle("COLOR"))
-        adjustmentRanges.entries.drop(7).forEach { (name, range) -> addAdjustmentControl(content, name, range.start, range.endInclusive) }
-        content.addView(sectionTitle("SIMPAN HASIL"))
-        content.addView(primaryButton("SIMPAN JPG") { save() },
-            LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(6) })
-        content.addView(TextView(this).apply {
-            text = "Hasil disimpan ke folder Pictures/PhotoFilterStudio."
-            textSize = 12f
-            setTextColor(Color.rgb(112,120,136))
-            setPadding(0, dp(10), 0, 0)
-        })
-
-        scroll.addView(content)
-        page.addView(scroll, LinearLayout.LayoutParams(-1, -1))
-        setContentView(page)
     }
 
     private fun addAdjustmentControl(parent: LinearLayout, name: String, min: Float, max: Float) {
