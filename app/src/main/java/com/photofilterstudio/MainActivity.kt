@@ -18,6 +18,7 @@ import android.widget.*
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.util.concurrent.Executors
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
 data class Look(val name:String, val contrast:Float, val saturation:Float, val warmth:Float, val fade:Float)
@@ -36,10 +37,17 @@ class MainActivity : Activity() {
     private val renderToken=AtomicInteger(0)
     private var saving=false
     private var cube:Lut?=null
+    private val userLutDir:File by lazy { File(filesDir,"lut-library").apply { mkdirs() } }
+    private val userLuts:List<File> get() = userLutDir.listFiles { file -> file.isFile && file.extension.equals("cube",true) }?.sortedBy { it.name.lowercase() } ?: emptyList()
     private var xmp:Look?=null
     private val bundledLuts:List<String> by lazy { listAssetLuts("luts").sorted() }
     private val bundledCubeCache=mutableMapOf<String,Lut>()
-    private val personalPresetIndex:Int get() = looks.size + bundledLuts.size
+    private val personalPresetIndex:Int get() = looks.size + bundledLuts.size + userLuts.size
+    private fun filterNames():List<String> = looks.map { it.name } + bundledLuts.map { "LUT: " + it.substringAfterLast('/').removeSuffix(".cube") } + userLuts.map { "LUT Saya: " + it.nameWithoutExtension } + "Preset pribadi"
+    private fun refreshFilterList(selectPosition:Int?=null) {
+        picker.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,filterNames())
+        if(selectPosition!=null && selectPosition in filterNames().indices) picker.setSelection(selectPosition)
+    }
     private fun listAssetLuts(path:String):List<String> = (assets.list(path)?: emptyArray()).flatMap { name ->
         val child="$path/$name"
         val nested=assets.list(child)
@@ -99,7 +107,7 @@ class MainActivity : Activity() {
 
         content.addView(primaryButton("PILIH FOTO DARI GALERI") { choose(10, "image/*") },
             LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(10) })
-        content.addView(secondaryButton("IMPOR PRESET .CUBE / .XMP") { choose(11, "*/*") },
+        content.addView(secondaryButton("IMPOR LUT / XMP (BISA PILIH BANYAK FILE)") { choose(11, "*/*") },
             LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(20) })
 
         content.addView(sectionTitle("2. Pilih filter"))
@@ -111,7 +119,7 @@ class MainActivity : Activity() {
         })
         picker = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                looks.map { it.name } + bundledLuts.map { "LUT: " + it.substringAfterLast('/').removeSuffix(".cube") } + "Preset pribadi")
+                filterNames())
             minimumHeight = dp(54)
             setPadding(dp(10), 0, dp(10), 0)
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -122,8 +130,10 @@ class MainActivity : Activity() {
             }
         }
         content.addView(picker, LinearLayout.LayoutParams(-1, dp(58)).apply {
-            bottomMargin = dp(18)
+            bottomMargin = dp(8)
         })
+        content.addView(secondaryButton("HAPUS LUT SAYA YANG DIPILIH") { deleteSelectedUserLut() },
+            LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(18) })
 
         content.addView(sectionTitle("3. Atur kekuatan filter"))
         val strengthValue = TextView(this).apply {
@@ -209,7 +219,12 @@ class MainActivity : Activity() {
 
     private fun choose(req:Int,type:String) {
         val i=if(req==10) Intent(Intent.ACTION_GET_CONTENT).setType(type) else Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type)
-        if(req==11) i.putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("text/plain","application/octet-stream","application/xml","text/xml"))
+        if(req==11) {
+            i.setType("*/*")
+            i.putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("text/plain","application/octet-stream","application/xml","text/xml"))
+            i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         startActivityForResult(Intent.createChooser(i,if(req==10)"Pilih foto" else "Pilih preset"),req)
     }
 
@@ -217,9 +232,10 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?) {
         super.onActivityResult(requestCode,resultCode,data)
         if(resultCode!=RESULT_OK) return
-        val uri=data?.data?:return
+        val uri=data?.data
         try {
             if(requestCode==10) {
+                if(uri==null) return
                 label.text="Membuka foto..."
                 worker.execute {
                     try {
@@ -239,22 +255,67 @@ class MainActivity : Activity() {
                         mainHandler.post { label.text="Gagal membuka foto: ${e.message}" }
                     }
                 }
-            } else if(requestCode==11) importPreset(uri)
+            } else if(requestCode==11) {
+                val uris=mutableListOf<Uri>()
+                data?.clipData?.let { clip -> for(i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
+                if(uris.isEmpty() && uri!=null) uris.add(uri)
+                if(uris.isEmpty()) return
+                importPresets(uris)
+            }
         } catch(e:Exception) { label.text="Gagal: ${e.message}" }
     }
 
-    private fun importPreset(uri:Uri) {
-        val name=contentResolver.query(uri,null,null,null,null)?.use { c ->
-            val ix=c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-            if(c.moveToFirst()&&ix>=0)c.getString(ix) else ""
-        } ?: ""
-        contentResolver.openInputStream(uri)?.use { stream ->
-            if(name.endsWith(".cube",true)) { cube=parseCube(stream); xmp=null; label.text="Preset CUBE dimuat" }
-            else if(name.endsWith(".xmp",true)) { xmp=parseXmp(stream); cube=null; label.text="Preset XMP dibaca (parameter dasar)" }
-            else error("Pilih file .cube atau .xmp")
-        }
-        picker.setSelection(personalPresetIndex)
-        applyFilter()
+    private fun displayName(uri:Uri):String = contentResolver.query(uri,null,null,null,null)?.use { c ->
+        val ix=c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+        if(c.moveToFirst()&&ix>=0)c.getString(ix) else "preset_${System.currentTimeMillis()}.cube"
+    } ?: "preset_${System.currentTimeMillis()}.cube"
+
+    private fun importPresets(uris:List<Uri>) {
+        var imported=0
+        var xmpImported=false
+        try {
+            uris.forEach { uri ->
+                val name=displayName(uri)
+                when {
+                    name.endsWith(".cube",true) -> {
+                        val safe=name.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._ -]"),"_").ifBlank { "LUT" }
+                        var target=File(userLutDir,"$safe.cube")
+                        var suffix=2
+                        while(target.exists()) { target=File(userLutDir,"$safe ($suffix).cube"); suffix++ }
+                        contentResolver.openInputStream(uri)?.use { parseCube(it) } ?: error("Tidak dapat membaca $name")
+                        contentResolver.openInputStream(uri)?.use { source ->
+                            target.outputStream().buffered().use { dest -> source.copyTo(dest) }
+                        } ?: error("Tidak dapat membaca $name")
+                        imported++
+                    }
+                    name.endsWith(".xmp",true) -> {
+                        contentResolver.openInputStream(uri)?.use { xmp=parseXmp(it) } ?: error("Tidak dapat membaca $name")
+                        xmpImported=true
+                    }
+                    else -> label.text="Dilewati: $name (format tidak didukung)"
+                }
+            }
+            val current=userLuts
+            refreshFilterList(if(imported>0) looks.size+bundledLuts.size+current.size-1 else if(xmpImported) personalPresetIndex else null)
+            label.text=when {
+                imported>0 && xmpImported -> "$imported file LUT masuk Library dan preset XMP dimuat"
+                imported>0 -> "$imported file LUT berhasil disimpan ke Library"
+                xmpImported -> "Preset XMP dibaca (parameter dasar)"
+                else -> "Tidak ada preset yang diimpor"
+            }
+            applyFilter()
+        } catch(e:Exception) { label.text="Gagal impor preset: ${e.message}" }
+    }
+
+    private fun deleteSelectedUserLut() {
+        val index=picker.selectedItemPosition-looks.size-bundledLuts.size
+        val file=userLuts.getOrNull(index) ?: return
+        if(file.delete()) {
+            bundledCubeCache.remove(file.absolutePath)
+            refreshFilterList(0)
+            label.text="LUT ${file.name} dihapus dari Library"
+            applyFilter()
+        } else label.text="Gagal menghapus LUT"
     }
 
     private fun parseCube(input:java.io.InputStream):Lut {
@@ -334,6 +395,10 @@ class MainActivity : Activity() {
         return when {
             index in bundledLuts.indices -> bundledCubeCache.getOrPut(bundledLuts[index]) {
                 assets.open(bundledLuts[index]).use { parseCube(it) }
+            }
+            index in bundledLuts.size until bundledLuts.size+userLuts.size -> {
+                val file=userLuts[index-bundledLuts.size]
+                bundledCubeCache.getOrPut(file.absolutePath) { file.inputStream().use { parseCube(it) } }
             }
             pos>=personalPresetIndex -> cube
             else -> null
