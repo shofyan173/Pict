@@ -33,7 +33,7 @@ class MainActivity : Activity() {
     private var previewSource:Bitmap?=null
     private var output:Bitmap?=null
     private val worker=Executors.newSingleThreadExecutor()
-    private val thumbnailWorker=Executors.newFixedThreadPool(2)
+    private val thumbnailWorker=Executors.newSingleThreadExecutor()
     private val mainHandler=Handler(Looper.getMainLooper())
     private val renderToken=AtomicInteger(0)
     private var saving=false
@@ -332,8 +332,8 @@ class MainActivity : Activity() {
     }
 
     private fun showCropEditor() {
-        val bitmap=previewSource ?: source ?: run { label.text="Pilih foto dahulu"; return }
-        val selector=CropSelectorView(this,bitmap)
+        val bitmap=source ?: run { label.text="Pilih foto dahulu"; return }
+        val selector=CropSelectorView(this,bitmap).apply { layoutParams=LinearLayout.LayoutParams(-1,dp(360)) }
         val dialog=android.app.AlertDialog.Builder(this).setTitle("POTONG FOTO")
             .setView(selector).setNegativeButton("BATAL",null).setPositiveButton("TERAPKAN",null).create()
         dialog.setOnShowListener {
