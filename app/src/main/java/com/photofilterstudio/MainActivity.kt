@@ -82,13 +82,13 @@ class MainActivity : Activity() {
         content.addView(TextView(this).apply {
             text = "Photo Filter Studio"
             textSize = 25f
-            setTextColor(Color.rgb(25,32,48))
+            setTextColor(Color.rgb(245,247,250))
             setTypeface(null, android.graphics.Typeface.BOLD)
         })
         content.addView(TextView(this).apply {
             text = "Edit foto dengan filter favoritmu"
             textSize = 14f
-            setTextColor(Color.rgb(103,112,129))
+            setTextColor(Color.rgb(165,173,185))
             setPadding(0, dp(4), 0, dp(16))
         })
 
@@ -126,7 +126,7 @@ class MainActivity : Activity() {
         label = TextView(this).apply {
             text = "Belum ada foto. Setelah memilih foto, tekan dan tahan pratinjau untuk melihat foto asli."
             textSize = 13f
-            setTextColor(Color.rgb(91,101,120))
+            setTextColor(Color.rgb(180,188,199))
             setPadding(dp(2), dp(4), dp(2), dp(12))
         }
         content.addView(label)
@@ -211,7 +211,7 @@ class MainActivity : Activity() {
         val value = TextView(this).apply { text = "0"; textSize = 12f; gravity = Gravity.END; setTextColor(Color.rgb(160,170,184)) }
         row.addView(title, LinearLayout.LayoutParams(0, dp(32), 1f)); row.addView(value, LinearLayout.LayoutParams(dp(54), dp(32)))
         parent.addView(row)
-        val seek = SeekBar(this).apply { max = 200; progress = 100
+        val seek = SeekBar(this).apply { this.max = 200; progress = 100
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val v = min + (max-min) * progress / 200f; adjustments[name] = v
