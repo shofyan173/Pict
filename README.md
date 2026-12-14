@@ -19,3 +19,12 @@ GitHub Actions: **Android APK Build**. APK debug diunggah sebagai artifact setel
 
 ## Catatan kompatibilitas
 XMP kompleks seperti masking, kurva, profil kamera, dan calibration belum seluruhnya didukung. LUT CUBE memakai interpolasi nearest-neighbor pada versi ini. LUT bawaan diunduh saat proses build dan tersedia offline setelah APK terpasang.
+
+
+## Editor 1.3.0
+- Rebuilt the photo editor workspace with a dark, Lightroom-inspired layout.
+- Photo preview is the main canvas; editing controls are grouped into Light, Color, and Effects.
+- Bottom navigation includes Edit, Preset selection, and 90-degree rotation.
+- Long-press the preview to compare with the original photo.
+- Video editing remains excluded while the photo workflow is stabilized.
+- Existing look filters, imported CUBE/XMP presets, and JPG export are retained.
