@@ -90,6 +90,10 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(16))
         })
 
+        content.addView(primaryButton("EDIT VIDEO") {
+            startActivity(Intent(this, VideoEditorActivity::class.java))
+        }, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(18) })
+
         content.addView(sectionTitle("1. Pilih foto"))
         image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
