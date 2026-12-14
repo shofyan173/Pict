@@ -587,6 +587,7 @@ class MainActivity : Activity() {
         var xmpImported=0
         var firstImportedName:String?=null
         var firstXmpName:String?=null
+        val newlyAdded=mutableListOf<String>()
         val errors=mutableListOf<String>()
         uris.distinct().forEach { uri ->
             val name=displayName(uri)
@@ -610,6 +611,7 @@ class MainActivity : Activity() {
                         } ?: error("File tidak dapat disalin")
                         // Keep the validated LUT cached so it is immediately selectable.
                         bundledCubeCache[target.absolutePath]=parsed
+                        newlyAdded.add("LUT:"+target.name)
                         if(firstImportedName==null) firstImportedName=target.name
                         imported++
                     }
@@ -630,6 +632,7 @@ class MainActivity : Activity() {
                             target.outputStream().buffered().use { output -> input.copyTo(output) }
                         } ?: error("File XMP tidak dapat disalin")
                         parsedXmpCache[target.absolutePath]=parsed
+                        newlyAdded.add("XMP:"+target.name)
                         if(firstXmpName==null) firstXmpName=target.name
                         xmpImported++
                     }
@@ -648,6 +651,7 @@ class MainActivity : Activity() {
                         }
                         target.writeText(parsed.second)
                         parsedXmpCache[target.absolutePath]=parsed.first
+                        newlyAdded.add("XMP:"+target.name)
                         if(firstXmpName==null) firstXmpName=target.name
                         xmpImported++
                     }
@@ -671,7 +675,22 @@ class MainActivity : Activity() {
         }
         val selectedIndex=selectedCubeIndex?.takeIf { it>=looks.size+bundledLuts.size }
             ?: selectedXmpIndex?.takeIf { it>=xmpStartIndex }
-        if(selectedIndex!=null) picker.setSelection(selectedIndex)
+        if(selectedIndex!=null) {
+            picker.setSelection(selectedIndex)
+            selectedPresetPosition=selectedIndex
+        }
+        // Pre-generate imported preset thumbnails with the shared demo image.
+        if(newlyAdded.isNotEmpty()) thumbnailWorker.execute {
+            newlyAdded.forEach { entry ->
+                try {
+                    val isLut=entry.startsWith("LUT:")
+                    val fileName=entry.substringAfter(':')
+                    val position=if(isLut) looks.size+bundledLuts.size+userLuts.indexOfFirst { it.name==fileName }
+                        else xmpStartIndex+userXmps.indexOfFirst { it.name==fileName }
+                    if(position>=0) loadOrCreatePresetThumbnail(position,filterNames().getOrNull(position) ?: fileName)?.recycle()
+                } catch(_:Exception) { }
+            }
+        }
         label.text=buildString {
             append("$imported LUT .CUBE berhasil masuk")
             if(xmpImported>0) append("; $xmpImported preset .XMP berhasil masuk")
