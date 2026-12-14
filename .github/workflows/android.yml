@@ -43,6 +43,8 @@ jobs:
           done
           count=$(find app/src/main/assets/luts -type f -iname '*.cube' | wc -l)
           echo "Bundled external LUT count: $count"
+          echo "=== AUDIT: bundled LUT filenames ==="
+          find app/src/main/assets/luts -type f -iname "*.cube" -printf "%P\n" | sort
           test "$count" -ge 88
           cat > app/src/main/assets/luts/THIRD_PARTY_LICENSES.txt <<'EOF'
           Bundled third-party LUT packs:
