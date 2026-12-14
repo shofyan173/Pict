@@ -298,23 +298,26 @@ class MainActivity : Activity() {
         dialog.setOnShowListener {
             // Generate actual filtered samples from the selected photo, off the UI thread.
             worker.execute {
-                cards.forEach { (position,view) ->
-                    try {
-                        val sample = render(sampleBase,position,1f)
-                        val copy = sample.copy(Bitmap.Config.ARGB_8888,false)
-                        sample.recycle()
-                        mainHandler.post {
-                            if (!dialog.isShowing || isFinishing || isDestroyed) {
-                                copy.recycle()
-                            } else {
-                                view.setImageBitmap(copy)
+                try {
+                    cards.forEach { (position,view) ->
+                        try {
+                            val sample = render(sampleBase,position,1f)
+                            val copy = sample.copy(Bitmap.Config.ARGB_8888,false)
+                            sample.recycle()
+                            mainHandler.post {
+                                if (!dialog.isShowing || isFinishing || isDestroyed) {
+                                    copy.recycle()
+                                } else {
+                                    view.setImageBitmap(copy)
+                                }
                             }
-                        }
-                    } catch (_:Exception) { }
+                        } catch (_:Exception) { }
+                    }
+                } finally {
+                    sampleBase.recycle()
                 }
             }
         }
-        dialog.setOnDismissListener { sampleBase.recycle() }
         dialog.show()
         dialog.window?.setLayout(
             (resources.displayMetrics.widthPixels * 0.94f).toInt(),
