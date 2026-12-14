@@ -201,13 +201,7 @@ class MainActivity : Activity() {
             renderCategory()
         }
         bottomItem("PRESET") {
-            val names=filterNames()
-            val chooser=android.app.AlertDialog.Builder(this)
-                .setTitle("Pilih preset")
-                .setItems(names.toTypedArray()) { _, which ->
-                    if(which in names.indices) { picker.setSelection(which); applyFilter() }
-                }.create()
-            chooser.show()
+            showPresetGallery()
         }
         bottomItem("CROP") {
             rotatePhoto90()
@@ -219,6 +213,113 @@ class MainActivity : Activity() {
         picker=Spinner(this)
         picker.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,filterNames())
         strength=SeekBar(this).apply { max=100; progress=100 }
+    }
+
+    private fun showPresetGallery() {
+        val original = previewSource ?: source
+        if (original == null) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Preset")
+                .setMessage("Pilih foto terlebih dahulu agar setiap preset dapat ditampilkan sebagai contoh pada fotomu.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        val names = filterNames()
+        val entries = mutableListOf<Pair<Int,String>>()
+        // Keep the gallery focused and fast: 60 built-in looks plus every installed LUT/XMP.
+        for (i in 0 until minOf(60, looks.size)) entries.add(i to names[i])
+        for (i in looks.size until names.size) entries.add(i to names[i])
+
+        val scroll = ScrollView(this)
+        val grid = GridLayout(this).apply {
+            columnCount = 3
+            setPadding(dp(8),dp(8),dp(8),dp(8))
+            useDefaultMargins = false
+        }
+        scroll.addView(grid)
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Pilih Preset · Contoh Langsung")
+            .setView(scroll)
+            .setNegativeButton("TUTUP", null)
+            .create()
+
+        val sampleBase = Bitmap.createScaledBitmap(
+            original,
+            (original.width.coerceAtMost(120)).coerceAtLeast(1),
+            (original.height.coerceAtMost(120)).coerceAtLeast(1),
+            true
+        )
+        val cards = mutableListOf<Pair<Int,ImageView>>()
+        entries.forEach { (position,name) ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(5),dp(5),dp(5),dp(7))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.rgb(35,39,46))
+                    cornerRadius = dp(9).toFloat()
+                }
+                isClickable = true
+                isFocusable = true
+            }
+            val thumb = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(Color.rgb(20,22,26))
+                contentDescription = "Contoh preset $name"
+            }
+            card.addView(thumb,LinearLayout.LayoutParams(-1,dp(82)))
+            val caption = TextView(this).apply {
+                text = name.removePrefix("LUT: ")
+                textSize = 10f
+                gravity = Gravity.CENTER
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(Color.WHITE)
+                setPadding(dp(2),dp(5),dp(2),0)
+            }
+            card.addView(caption,LinearLayout.LayoutParams(-1,dp(34)))
+            card.setOnClickListener {
+                picker.setSelection(position)
+                applyFilter()
+                dialog.dismiss()
+            }
+            val params = GridLayout.LayoutParams().apply {
+                width = 0
+                height = dp(128)
+                columnSpec = GridLayout.spec(GridLayout.UNDEFINED,1f)
+                setMargins(dp(4),dp(4),dp(4),dp(4))
+            }
+            grid.addView(card,params)
+            cards.add(position to thumb)
+        }
+
+        dialog.setOnShowListener {
+            // Generate actual filtered samples from the selected photo, off the UI thread.
+            worker.execute {
+                cards.forEach { (position,view) ->
+                    try {
+                        val sample = render(sampleBase,position,1f)
+                        val copy = sample.copy(Bitmap.Config.ARGB_8888,false)
+                        sample.recycle()
+                        mainHandler.post {
+                            if (!dialog.isShowing || isFinishing || isDestroyed) {
+                                copy.recycle()
+                            } else {
+                                view.setImageBitmap(copy)
+                            }
+                        }
+                    } catch (_:Exception) { }
+                }
+            }
+        }
+        dialog.setOnDismissListener { sampleBase.recycle() }
+        dialog.show()
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.82f).toInt()
+        )
     }
 
     private fun resetAdjustments() {
