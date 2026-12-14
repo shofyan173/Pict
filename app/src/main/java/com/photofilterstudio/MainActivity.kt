@@ -33,38 +33,160 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(16,16,16,16); setBackgroundColor(Color.rgb(18,20,27)) }
-        root.addView(TextView(this).apply { text="PHOTO FILTER STUDIO"; textSize=21f; setTextColor(Color.WHITE); gravity=Gravity.CENTER; setPadding(0,8,0,12) })
-        image=ImageView(this).apply { scaleType=ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.rgb(35,38,46)) }
-        root.addView(image,LinearLayout.LayoutParams(-1,0,1f))
-        label=TextView(this).apply { setTextColor(Color.LTGRAY); text="Pilih foto untuk memulai"; setPadding(0,10,0,6) }
-        root.addView(label)
-        val row=LinearLayout(this)
-        row.addView(btn("Pilih Foto"){choose(10,"image/*")},LinearLayout.LayoutParams(0,48,1f))
-        row.addView(btn("Impor .CUBE/.XMP"){choose(11,"*/*")},LinearLayout.LayoutParams(0,48,1f))
-        root.addView(row)
-        picker=Spinner(this)
-        picker.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,looks.map{it.name}+"Preset pribadi")
-        picker.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
-            override fun onNothingSelected(p:android.widget.AdapterView<*>?) {}
-            override fun onItemSelected(p:android.widget.AdapterView<*>?,v:android.view.View?,pos:Int,id:Long){applyFilter()}
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(246,247,251))
         }
-        root.addView(picker)
-        root.addView(TextView(this).apply { text="Intensitas filter"; setTextColor(Color.WHITE) })
-        strength=SeekBar(this).apply { max=100; progress=100; setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-            override fun onProgressChanged(s:SeekBar?,v:Int,u:Boolean){applyFilter()}
-            override fun onStartTrackingTouch(s:SeekBar?){}
-            override fun onStopTrackingTouch(s:SeekBar?){}
-        }) }
-        root.addView(strength)
-        val bottom=LinearLayout(this)
-        bottom.addView(btn("Asli"){source?.let{image.setImageBitmap(it);label.text="Foto asli"}},LinearLayout.LayoutParams(0,48,1f))
-        bottom.addView(btn("Simpan JPG"){save()},LinearLayout.LayoutParams(0,48,1f))
-        root.addView(bottom)
-        setContentView(root)
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setPadding(dp(18), dp(14), dp(18), dp(24))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        content.addView(TextView(this).apply {
+            text = "Photo Filter Studio"
+            textSize = 25f
+            setTextColor(Color.rgb(25,32,48))
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        })
+        content.addView(TextView(this).apply {
+            text = "Edit foto dengan filter favoritmu"
+            textSize = 14f
+            setTextColor(Color.rgb(103,112,129))
+            setPadding(0, dp(4), 0, dp(16))
+        })
+
+        content.addView(sectionTitle("1. Pilih foto"))
+        image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.rgb(229,232,239))
+            contentDescription = "Pratinjau foto"
+        }
+        content.addView(image, LinearLayout.LayoutParams(-1, dp(250)).apply {
+            bottomMargin = dp(8)
+        })
+        label = TextView(this).apply {
+            text = "Belum ada foto. Pilih foto dari galeri untuk mulai mengedit."
+            textSize = 13f
+            setTextColor(Color.rgb(91,101,120))
+            setPadding(dp(2), dp(4), dp(2), dp(12))
+        }
+        content.addView(label)
+
+        content.addView(primaryButton("PILIH FOTO DARI GALERI") { choose(10, "image/*") },
+            LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(10) })
+        content.addView(secondaryButton("IMPOR PRESET .CUBE / .XMP") { choose(11, "*/*") },
+            LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(20) })
+
+        content.addView(sectionTitle("2. Pilih filter"))
+        content.addView(TextView(this).apply {
+            text = "Pilih salah satu dari 500 gaya filter atau gunakan preset yang diimpor."
+            textSize = 13f
+            setTextColor(Color.rgb(103,112,129))
+            setPadding(0, 0, 0, dp(8))
+        })
+        picker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                looks.map { it.name } + "Preset pribadi")
+            minimumHeight = dp(54)
+            setPadding(dp(10), 0, dp(10), 0)
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
+                    applyFilter()
+                }
+            }
+        }
+        content.addView(picker, LinearLayout.LayoutParams(-1, dp(58)).apply {
+            bottomMargin = dp(18)
+        })
+
+        content.addView(sectionTitle("3. Atur kekuatan filter"))
+        val strengthValue = TextView(this).apply {
+            text = "100%"
+            textSize = 14f
+            setTextColor(Color.rgb(38,92,190))
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }
+        content.addView(strengthValue)
+        strength = SeekBar(this).apply {
+            max = 100
+            progress = 100
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, v: Int, user: Boolean) {
+                    strengthValue.text = "$v%"
+                    applyFilter()
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        }
+        content.addView(strength, LinearLayout.LayoutParams(-1, dp(52)).apply {
+            bottomMargin = dp(20)
+        })
+
+        content.addView(sectionTitle("4. Simpan hasil"))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(secondaryButton("LIHAT ASLI") {
+            source?.let { image.setImageBitmap(it); label.text = "Menampilkan foto asli" }
+        }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(6) })
+        actions.addView(primaryButton("SIMPAN JPG") { save() },
+            LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(6) })
+        content.addView(actions)
+        content.addView(TextView(this).apply {
+            text = "Hasil disimpan ke folder Pictures/PhotoFilterStudio."
+            textSize = 12f
+            setTextColor(Color.rgb(112,120,136))
+            setPadding(0, dp(10), 0, 0)
+        })
+
+        scroll.addView(content)
+        page.addView(scroll, LinearLayout.LayoutParams(-1, -1))
+        setContentView(page)
     }
 
-    private fun btn(t:String, action:()->Unit)=Button(this).apply{ text=t; isAllCaps=false; textSize=12f; setOnClickListener{action()} }
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun sectionTitle(value: String) = TextView(this).apply {
+        text = value
+        textSize = 17f
+        setTextColor(Color.rgb(30,39,58))
+        setTypeface(null, android.graphics.Typeface.BOLD)
+        setPadding(0, dp(4), 0, dp(8))
+    }
+
+    private fun primaryButton(text: String, action: () -> Unit) = Button(this).apply {
+        this.text = text
+        textSize = 15f
+        isAllCaps = false
+        setTextColor(Color.WHITE)
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.rgb(43,102,210))
+            cornerRadius = dp(12).toFloat()
+        }
+        minHeight = dp(54)
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        setOnClickListener { action() }
+    }
+
+    private fun secondaryButton(text: String, action: () -> Unit) = Button(this).apply {
+        this.text = text
+        textSize = 14f
+        isAllCaps = false
+        setTextColor(Color.rgb(39,83,157))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.rgb(229,237,250))
+            cornerRadius = dp(12).toFloat()
+        }
+        minHeight = dp(54)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        setOnClickListener { action() }
+    }
+
     private fun choose(req:Int,type:String) {
         val i=if(req==10) Intent(Intent.ACTION_GET_CONTENT).setType(type) else Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type)
         if(req==11) i.putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("text/plain","application/octet-stream","application/xml","text/xml"))
