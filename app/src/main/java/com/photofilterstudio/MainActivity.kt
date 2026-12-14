@@ -94,13 +94,34 @@ class MainActivity : Activity() {
         image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(Color.rgb(229,232,239))
-            contentDescription = "Pratinjau foto"
+            contentDescription = "Pratinjau foto. Tekan dan tahan untuk melihat foto asli."
+            setOnTouchListener { _, event ->
+                when(event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        source?.let {
+                            renderToken.incrementAndGet()
+                            setImageBitmap(it)
+                            label.text = "Foto asli — tahan, lalu lepaskan untuk kembali ke preset"
+                        }
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_CANCEL -> {
+                        if(source!=null) {
+                            setImageBitmap(output ?: previewSource)
+                            label.text = "Preview filter"
+                        }
+                        true
+                    }
+                    else -> true
+                }
+            }
         }
         content.addView(image, LinearLayout.LayoutParams(-1, dp(250)).apply {
             bottomMargin = dp(8)
         })
         label = TextView(this).apply {
-            text = "Belum ada foto. Pilih foto dari galeri untuk mulai mengedit."
+            text = "Belum ada foto. Setelah memilih foto, tekan dan tahan pratinjau untuk melihat foto asli."
             textSize = 13f
             setTextColor(Color.rgb(91,101,120))
             setPadding(dp(2), dp(4), dp(2), dp(12))
@@ -162,13 +183,8 @@ class MainActivity : Activity() {
         })
 
         content.addView(sectionTitle("4. Simpan hasil"))
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(secondaryButton("LIHAT ASLI") {
-            source?.let { image.setImageBitmap(it); label.text = "Menampilkan foto asli" }
-        }, LinearLayout.LayoutParams(0, dp(56), 1f).apply { rightMargin = dp(6) })
-        actions.addView(primaryButton("SIMPAN JPG") { save() },
-            LinearLayout.LayoutParams(0, dp(56), 1f).apply { leftMargin = dp(6) })
-        content.addView(actions)
+        content.addView(primaryButton("SIMPAN JPG") { save() },
+            LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(6) })
         content.addView(TextView(this).apply {
             text = "Hasil disimpan ke folder Pictures/PhotoFilterStudio."
             textSize = 12f
