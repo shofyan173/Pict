@@ -337,7 +337,7 @@ class MainActivity : Activity() {
                 if(cached.exists()) BitmapFactory.decodeFile(cached.absolutePath)?.let { view.setImageBitmap(it) }
             }
             thumbnailWorker.execute {
-                cards.forEach { (position,name,view) ->
+                for ((position,name,view) in cards) {
                     if(thisGalleryToken!=galleryToken.get() || !dialog.isShowing || isFinishing || isDestroyed) break
                     val cached=thumbnailCacheFile(position,name)
                     if(cached.exists()) continue
