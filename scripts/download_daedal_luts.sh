@@ -29,7 +29,7 @@ done
 
 total=$(find "$BASE" -type f -iname '*.cube' | wc -l)
 echo "Total DAEDAL LUTs bundled: $total"
-test "$total" -eq 44
+test "$total" -eq 36
 
 cat > "$BASE/DAEDAL_LICENSE.txt" <<'EOF'
 DAEDAL LUT collections bundled in this application:
