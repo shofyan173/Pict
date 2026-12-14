@@ -53,6 +53,8 @@ jobs:
           - Lightframes: 8 .cube LUTs, CC0-1.0. https://www.lightframes.si/free-presets-luts
           These are bundled for offline use. See the linked source pages for provenance and full license terms.
           EOF
+      - name: Download DAEDAL LUT collections
+        run: bash scripts/download_daedal_luts.sh
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK
