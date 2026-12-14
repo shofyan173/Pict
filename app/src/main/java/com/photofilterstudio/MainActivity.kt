@@ -215,7 +215,7 @@ class MainActivity : Activity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                     val v = min + (max-min) * progress / 200f; adjustments[name] = v
-                    value.text = if (v > 0) "+%.0f".format(v) else "%.0f".format(v)
+                    value.text = if (name == "Exposure") "%.2f EV".format(v) else if (v > 0) "+%.0f".format(v) else "%.0f".format(v)
                     if (source != null) applyFilter()
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
@@ -579,7 +579,7 @@ class MainActivity : Activity() {
         val look=selectedLook(pos)
         val lut=selectedLut(pos)
         fun adj(name: String) = adjustments[name] ?: 0f
-        val exposureGain = Math.pow(2.0, (adj("Exposure") / 100f).toDouble()).toFloat()
+        val exposureGain = Math.pow(2.0, adj("Exposure").toDouble()).toFloat()
         val brightness = adj("Brightness") * 1.15f
         val contrast = 1f + adj("Contrast") / 100f
         val saturation = 1f + adj("Saturation") / 100f
