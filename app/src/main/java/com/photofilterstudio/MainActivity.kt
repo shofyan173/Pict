@@ -6,13 +6,19 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.view.Gravity
 import android.widget.*
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 data class Look(val name:String, val contrast:Float, val saturation:Float, val warmth:Float, val fade:Float)
 data class Lut(val size:Int, val rgb:List<FloatArray>)
@@ -24,6 +30,10 @@ class MainActivity : Activity() {
     private lateinit var strength:SeekBar
     private var source:Bitmap?=null
     private var output:Bitmap?=null
+    private val worker=Executors.newSingleThreadExecutor()
+    private val mainHandler=Handler(Looper.getMainLooper())
+    private val renderToken=AtomicInteger(0)
+    private var saving=false
     private var cube:Lut?=null
     private var xmp:Look?=null
     private val bundledLuts:List<String> by lazy { listAssetLuts("luts").sorted() }
@@ -209,8 +219,21 @@ class MainActivity : Activity() {
         val uri=data?.data?:return
         try {
             if(requestCode==10) {
-                contentResolver.openInputStream(uri)?.use { source=BitmapFactory.decodeStream(it) }
-                source?.let { image.setImageBitmap(it); label.text="Foto: " + it.width + " × " + it.height; applyFilter() }
+                label.text="Membuka foto..."
+                worker.execute {
+                    try {
+                        val decoded=decodeOrientedBitmap(uri)
+                        mainHandler.post {
+                            source=decoded
+                            output=null
+                            image.setImageBitmap(makePreview(decoded))
+                            label.text="Foto siap: ${decoded.width} × ${decoded.height}"
+                            applyFilter()
+                        }
+                    } catch(e:Exception) {
+                        mainHandler.post { label.text="Gagal membuka foto: ${e.message}" }
+                    }
+                }
             } else if(requestCode==11) importPreset(uri)
         } catch(e:Exception) { label.text="Gagal: ${e.message}" }
     }
@@ -257,55 +280,146 @@ class MainActivity : Activity() {
         return Look("XMP",1f+contrast/100f,1f+saturation/100f,(temp/100f*22+exposure*8).coerceIn(-30f,30f),0f)
     }
 
-    private fun applyFilter() {
-        val src=source?:return
-        val amount=strength.progress/100f
-        val pos=picker.selectedItemPosition
-        val bundledIndex=pos-looks.size
-        val isPersonal=pos>=personalPresetIndex
-        val look=if(isPersonal) xmp?:looks[0] else looks.getOrElse(pos){looks[0]}
-        val lut=when {
-            bundledIndex in bundledLuts.indices -> bundledCubeCache.getOrPut(bundledLuts[bundledIndex]) { assets.open(bundledLuts[bundledIndex]).use { parseCube(it) } }
-            isPersonal -> cube
+    private fun decodeOrientedBitmap(uri:Uri):Bitmap {
+        val bounds=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,bounds) }
+        require(bounds.outWidth>0 && bounds.outHeight>0) { "File foto tidak valid" }
+        var sample=1
+        while(bounds.outWidth/sample>2400 || bounds.outHeight/sample>2400) sample*=2
+        val opts=BitmapFactory.Options().apply { inSampleSize=sample; inPreferredConfig=Bitmap.Config.ARGB_8888 }
+        val decoded=contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,opts) }
+            ?: error("Tidak dapat membaca foto")
+        val orientation=contentResolver.openInputStream(uri)?.use {
+            ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION,ExifInterface.ORIENTATION_NORMAL)
+        } ?: ExifInterface.ORIENTATION_NORMAL
+        val w=decoded.width.toFloat(); val h=decoded.height.toFloat()
+        val values=when(orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> floatArrayOf(-1f,0f,w, 0f,1f,0f, 0f,0f,1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> floatArrayOf(-1f,0f,w, 0f,-1f,h, 0f,0f,1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> floatArrayOf(1f,0f,0f, 0f,-1f,h, 0f,0f,1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> floatArrayOf(0f,1f,0f, 1f,0f,0f, 0f,0f,1f)
+            ExifInterface.ORIENTATION_ROTATE_90 -> floatArrayOf(0f,-1f,h, 1f,0f,0f, 0f,0f,1f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> floatArrayOf(0f,-1f,h, -1f,0f,w, 0f,0f,1f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> floatArrayOf(0f,1f,0f, -1f,0f,w, 0f,0f,1f)
             else -> null
         }
-        val dst=Bitmap.createBitmap(src.width,src.height,Bitmap.Config.ARGB_8888)
-        val row=IntArray(src.width)
-        for(y in 0 until src.height) {
-            src.getPixels(row,0,src.width,0,y,src.width,1)
-            for(x in row.indices) {
-                val c=row[x]; val r=Color.red(c).toFloat(); val g=Color.green(c).toFloat(); val b=Color.blue(c).toFloat()
-                val rgb=lut?.let { l ->
-                    val n=l.size
-                    val ri=(r/255f*(n-1)).toInt().coerceIn(0,n-1); val gi=(g/255f*(n-1)).toInt().coerceIn(0,n-1); val bi=(b/255f*(n-1)).toInt().coerceIn(0,n-1)
-                    l.rgb[bi*n*n+gi*n+ri]
-                }
-                val gray=.299f*r+.587f*g+.114f*b
-                val sat=look.saturation
-                val nr0=rgb?.get(0)?.times(255f) ?: ((gray+(r-gray)*sat-128)*look.contrast+128+look.warmth)
-                val ng0=rgb?.get(1)?.times(255f) ?: ((gray+(g-gray)*sat-128)*look.contrast+128)
-                val nb0=rgb?.get(2)?.times(255f) ?: ((gray+(b-gray)*sat-128)*look.contrast+128-look.warmth)
-                val f=look.fade
-                fun mix(a:Float,z:Float)=((a+(z-a)*amount).coerceIn(0f,255f)).toInt()
-                row[x]=Color.argb(Color.alpha(c),mix(r,nr0*(1-f)+255*f),mix(g,ng0*(1-f)+255*f),mix(b,nb0*(1-f)+255*f))
+        if(values==null) return decoded
+        val matrix=Matrix().apply { setValues(values) }
+        val fixed=Bitmap.createBitmap(decoded,0,0,decoded.width,decoded.height,matrix,true)
+        if(fixed!==decoded) decoded.recycle()
+        return fixed
+    }
+
+    private fun makePreview(src:Bitmap):Bitmap {
+        val maxSide=1200
+        val largest=maxOf(src.width,src.height)
+        if(largest<=maxSide) return src
+        val ratio=maxSide.toFloat()/largest
+        return Bitmap.createScaledBitmap(src,(src.width*ratio).toInt().coerceAtLeast(1),
+            (src.height*ratio).toInt().coerceAtLeast(1),true)
+    }
+
+    private fun selectedLook(pos:Int):Look {
+        val personal=pos>=personalPresetIndex
+        return if(personal) xmp?:looks[0] else looks.getOrElse(pos){looks[0]}
+    }
+
+    private fun selectedLut(pos:Int):Lut? {
+        val index=pos-looks.size
+        return when {
+            index in bundledLuts.indices -> bundledCubeCache.getOrPut(bundledLuts[index]) {
+                assets.open(bundledLuts[index]).use { parseCube(it) }
             }
-            dst.setPixels(row,0,src.width,0,y,src.width,1)
+            pos>=personalPresetIndex -> cube
+            else -> null
         }
-        output=dst; image.setImageBitmap(dst); label.text="Preview diterapkan"
+    }
+
+    private fun render(src:Bitmap,pos:Int,amount:Float):Bitmap {
+        val look=selectedLook(pos)
+        val lut=selectedLut(pos)
+        val w=src.width; val h=src.height
+        val pixels=IntArray(w*h)
+        src.getPixels(pixels,0,w,0,0,w,h)
+        for(i in pixels.indices) {
+            val c=pixels[i]
+            val r=Color.red(c).toFloat(); val g=Color.green(c).toFloat(); val b=Color.blue(c).toFloat()
+            val rgb=lut?.let { l ->
+                val n=l.size
+                val ri=(r/255f*(n-1)).toInt().coerceIn(0,n-1)
+                val gi=(g/255f*(n-1)).toInt().coerceIn(0,n-1)
+                val bi=(b/255f*(n-1)).toInt().coerceIn(0,n-1)
+                l.rgb[bi*n*n+gi*n+ri]
+            }
+            val gray=.299f*r+.587f*g+.114f*b
+            val nr=rgb?.get(0)?.times(255f) ?: ((gray+(r-gray)*look.saturation-128)*look.contrast+128+look.warmth)
+            val ng=rgb?.get(1)?.times(255f) ?: ((gray+(g-gray)*look.saturation-128)*look.contrast+128)
+            val nb=rgb?.get(2)?.times(255f) ?: ((gray+(b-gray)*look.saturation-128)*look.contrast+128-look.warmth)
+            val f=look.fade
+            fun mix(a:Float,z:Float)=((a+(z-a)*amount).coerceIn(0f,255f)).toInt()
+            pixels[i]=Color.argb(Color.alpha(c),mix(r,nr*(1-f)+255*f),
+                mix(g,ng*(1-f)+255*f),mix(b,nb*(1-f)+255*f))
+        }
+        return Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply { setPixels(pixels,0,w,0,0,w,h) }
+    }
+
+    private fun applyFilter() {
+        val src=source?:return
+        val pos=picker.selectedItemPosition
+        val amount=strength.progress/100f
+        val ticket=renderToken.incrementAndGet()
+        label.text="Memproses preview..."
+        val preview=makePreview(src)
+        worker.execute {
+            try {
+                val result=render(preview,pos,amount)
+                mainHandler.post {
+                    if(ticket==renderToken.get()) {
+                        output?.takeIf { it!==source }?.recycle()
+                        output=result
+                        image.setImageBitmap(result)
+                        label.text="Preview siap"
+                    } else result.recycle()
+                }
+            } catch(e:Exception) {
+                mainHandler.post { if(ticket==renderToken.get()) label.text="Filter gagal: ${e.message}" }
+            }
+        }
     }
 
     private fun save() {
-        val bmp=output?:source
-        if(bmp==null){label.text="Pilih foto dahulu";return}
-        try {
-            val values=ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME,"PhotoFilter_${System.currentTimeMillis()}.jpg")
-                put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/PhotoFilterStudio")
+        val src=source
+        if(src==null){label.text="Pilih foto dahulu";return}
+        if(saving)return
+        saving=true
+        val pos=picker.selectedItemPosition
+        val amount=strength.progress/100f
+        label.text="Menyimpan foto kualitas penuh..."
+        worker.execute {
+            var uri:Uri?=null
+            try {
+                val bmp=render(src,pos,amount)
+                val values=ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME,"PhotoFilter_${System.currentTimeMillis()}.jpg")
+                    put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
+                    put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/PhotoFilterStudio")
+                }
+                uri=contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)
+                    ?: error("Gagal membuat file")
+                val written=contentResolver.openOutputStream(uri!!)?.use { bmp.compress(Bitmap.CompressFormat.JPEG,95,it) } ?: false
+                bmp.recycle()
+                if(!written) error("Gagal menulis JPG")
+                mainHandler.post { saving=false; label.text="Berhasil disimpan: Pictures/PhotoFilterStudio" }
+            } catch(e:Exception) {
+                uri?.let { contentResolver.delete(it,null,null) }
+                mainHandler.post { saving=false; label.text="Gagal menyimpan: ${e.message}" }
             }
-            val uri=contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)?:error("Gagal membuat file")
-            contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG,95,it) }
-            label.text="Tersimpan di Pictures/PhotoFilterStudio"
-        } catch(e:Exception){label.text="Gagal menyimpan: ${e.message}"}
+        }
+    }
+
+    override fun onDestroy() {
+        renderToken.incrementAndGet()
+        worker.shutdown()
+        super.onDestroy()
     }
 }
