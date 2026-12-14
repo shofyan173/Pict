@@ -578,6 +578,19 @@ class MainActivity : Activity() {
     private fun render(src:Bitmap,pos:Int,amount:Float,expectedToken:Int?=null):Bitmap {
         val look=selectedLook(pos)
         val lut=selectedLut(pos)
+        fun adj(name: String) = adjustments[name] ?: 0f
+        val exposureGain = Math.pow(2.0, (adj("Exposure") / 100f).toDouble()).toFloat()
+        val brightness = adj("Brightness") * 1.15f
+        val contrast = 1f + adj("Contrast") / 100f
+        val saturation = 1f + adj("Saturation") / 100f
+        val temperature = adj("Temperature") * 0.55f
+        val tint = adj("Tint") * 0.35f
+        val highlights = adj("Highlights") / 100f
+        val shadows = adj("Shadows") / 100f
+        val whites = adj("Whites") / 100f
+        val blacks = adj("Blacks") / 100f
+        val vibrance = adj("Vibrance") / 100f
+        val fade = adj("Fade") / 100f
         val w=src.width; val h=src.height
         val pixels=IntArray(w*h)
         src.getPixels(pixels,0,w,0,0,w,h)
@@ -597,10 +610,21 @@ class MainActivity : Activity() {
             val nr=rgb?.get(0)?.times(255f) ?: ((gray+(r-gray)*look.saturation-128)*look.contrast+128+look.warmth)
             val ng=rgb?.get(1)?.times(255f) ?: ((gray+(g-gray)*look.saturation-128)*look.contrast+128)
             val nb=rgb?.get(2)?.times(255f) ?: ((gray+(b-gray)*look.saturation-128)*look.contrast+128-look.warmth)
-            val f=look.fade
+            fun tone(v: Float): Float {
+                val exposed = v * exposureGain + brightness
+                val lum = (exposed / 255f).coerceIn(0f, 1f)
+                val shaped = exposed + highlights * 70f * lum * lum + shadows * 65f * (1f-lum) * (1f-lum) + whites * 55f * lum * lum * lum + blacks * 45f * (1f-lum) * (1f-lum) * (1f-lum)
+                return ((shaped-128f)*contrast+128f).coerceIn(0f,255f)
+            }
+            val satBoost = (1f + vibrance * (1f - kotlin.math.abs(gray/127.5f-1f))).coerceIn(0f,2f)
+            val tr=tone(nr)+temperature+tint
+            val tg=tone(ng)-tint*0.35f
+            val tb=tone(nb)-temperature
+            val lum=.299f*tr+.587f*tg+.114f*tb
+            val sat=saturation*satBoost
+            val f=(look.fade+fade*0.0035f).coerceIn(-0.3f,0.5f)
             fun mix(a:Float,z:Float)=((a+(z-a)*amount).coerceIn(0f,255f)).toInt()
-            pixels[i]=Color.argb(Color.alpha(c),mix(r,nr*(1-f)+255*f),
-                mix(g,ng*(1-f)+255*f),mix(b,nb*(1-f)+255*f))
+            pixels[i]=Color.argb(Color.alpha(c),mix(r,(lum+(tr-lum)*sat)*(1-f)+128*f),mix(g,(lum+(tg-lum)*sat)*(1-f)+128*f),mix(b,(lum+(tb-lum)*sat)*(1-f)+128*f))
         }
         return Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply { setPixels(pixels,0,w,0,0,w,h) }
     }
