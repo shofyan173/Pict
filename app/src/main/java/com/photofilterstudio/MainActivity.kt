@@ -26,6 +26,15 @@ class MainActivity : Activity() {
     private var output:Bitmap?=null
     private var cube:Lut?=null
     private var xmp:Look?=null
+    private val bundledLuts:List<String> by lazy { listAssetLuts("luts").sorted() }
+    private val bundledCubeCache=mutableMapOf<String,Lut>()
+    private val personalPresetIndex:Int get() = looks.size + bundledLuts.size
+    private fun listAssetLuts(path:String):List<String> = (assets.list(path)?: emptyArray()).flatMap { name ->
+        val child="$path/$name"
+        val nested=assets.list(child)
+        if(nested!=null && nested.isNotEmpty()) listAssetLuts(child)
+        else if(name.endsWith(".cube",true)) listOf(child) else emptyList()
+    }
     private val looks:List<Look> by lazy { (0 until 500).map { i ->
         Look("Aesthetic %03d".format(i+1), .82f+(i%9)*.045f, .55f+(i%13)*.065f,
             ((i*7)%31-15)*1.1f, (i%8)*.012f)
@@ -91,7 +100,7 @@ class MainActivity : Activity() {
         })
         picker = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                looks.map { it.name } + "Preset pribadi")
+                looks.map { it.name } + bundledLuts.map { "LUT: " + it.substringAfterLast('/').removeSuffix(".cube") } + "Preset pribadi")
             minimumHeight = dp(54)
             setPadding(dp(10), 0, dp(10), 0)
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -216,7 +225,7 @@ class MainActivity : Activity() {
             else if(name.endsWith(".xmp",true)) { xmp=parseXmp(stream); cube=null; label.text="Preset XMP dibaca (parameter dasar)" }
             else error("Pilih file .cube atau .xmp")
         }
-        picker.setSelection(looks.size)
+        picker.setSelection(personalPresetIndex)
         applyFilter()
     }
 
@@ -252,8 +261,14 @@ class MainActivity : Activity() {
         val src=source?:return
         val amount=strength.progress/100f
         val pos=picker.selectedItemPosition
-        val look=if(pos>=looks.size) xmp?:looks[0] else looks.getOrElse(pos){looks[0]}
-        val lut=if(pos>=looks.size) cube else null
+        val bundledIndex=pos-looks.size
+        val isPersonal=pos>=personalPresetIndex
+        val look=if(isPersonal) xmp?:looks[0] else looks.getOrElse(pos){looks[0]}
+        val lut=when {
+            bundledIndex in bundledLuts.indices -> bundledCubeCache.getOrPut(bundledLuts[bundledIndex]) { assets.open(bundledLuts[bundledIndex]).use { parseCube(it) } }
+            isPersonal -> cube
+            else -> null
+        }
         val dst=Bitmap.createBitmap(src.width,src.height,Bitmap.Config.ARGB_8888)
         val row=IntArray(src.width)
         for(y in 0 until src.height) {
