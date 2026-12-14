@@ -108,8 +108,8 @@ class MainActivity : Activity() {
                     android.view.MotionEvent.ACTION_UP,
                     android.view.MotionEvent.ACTION_CANCEL -> {
                         if(source!=null) {
-                            setImageBitmap(output ?: previewSource)
-                            label.text = "Preview filter"
+                            setImageBitmap(previewSource)
+                            applyFilter()
                         }
                         true
                     }
