@@ -223,31 +223,6 @@ class MainActivity : Activity() {
         strength=SeekBar(this).apply { max=100; progress=100 }
     }
 
-    // A single app-owned sample image is shared by every preset thumbnail.
-    // It is generated once at a small resolution and never depends on the user's photo.
-    private fun createPresetSample():Bitmap {
-        val w=180; val h=180
-        val bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
-        val canvas=android.graphics.Canvas(bmp)
-        val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        p.shader=android.graphics.LinearGradient(0f,0f,w.toFloat(),h.toFloat(),
-            intArrayOf(Color.rgb(236,190,150),Color.rgb(104,139,151),Color.rgb(36,54,69)),
-            null,android.graphics.Shader.TileMode.CLAMP)
-        canvas.drawRect(0f,0f,w.toFloat(),h.toFloat(),p); p.shader=null
-        // Stylized portrait illustration: consistent skin, hair, clothing and background colors
-        p.color=Color.rgb(236,211,185); canvas.drawCircle(90f,72f,43f,p)
-        p.color=Color.rgb(48,37,34); canvas.drawOval(46f,20f,134f,91f,p)
-        p.color=Color.rgb(236,190,157); canvas.drawOval(57f,38f,123f,119f,p)
-        p.color=Color.rgb(48,37,34); canvas.drawOval(53f,30f,127f,69f,p)
-        p.color=Color.rgb(55,67,83); canvas.drawOval(28f,119f,152f,230f,p)
-        p.color=Color.rgb(245,220,190); canvas.drawRoundRect(78f,104f,102f,137f,8f,8f,p)
-        p.color=Color.rgb(75,48,42); canvas.drawCircle(76f,77f,3f,p); canvas.drawCircle(104f,77f,3f,p)
-        p.style=android.graphics.Paint.Style.STROKE; p.strokeWidth=2f
-        p.color=Color.rgb(150,82,72); canvas.drawArc(79f,83f,101f,100f,10f,160f,false,p)
-        p.style=android.graphics.Paint.Style.FILL
-        return bmp
-    }
-
     private fun thumbnailCacheFile(position:Int,name:String):File {
         val identity=buildString {
             append(currentPhotoKey); append('|'); append(name); append('|')
