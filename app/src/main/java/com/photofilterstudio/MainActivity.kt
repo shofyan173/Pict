@@ -40,7 +40,7 @@ class MainActivity : Activity() {
     private var selectedPresetPosition=0
     private var saving=false
     private val adjustments = linkedMapOf<String, Float>()
-    private val adjustmentRanges = linkedMapOf("Exposure" to (-2f..2f), "Brightness" to (-100f..100f), "Contrast" to (-100f..100f), "Highlights" to (-100f..100f), "Shadows" to (-100f..100f), "Whites" to (-100f..100f), "Blacks" to (-100f..100f), "Temperature" to (-100f..100f), "Tint" to (-100f..100f), "Saturation" to (-100f..100f), "Vibrance" to (-100f..100f), "Fade" to (-100f..100f))
+    private val adjustmentRanges = linkedMapOf("Exposure" to (-2f..2f), "Brightness" to (-100f..100f), "Contrast" to (-100f..100f), "Highlights" to (-100f..100f), "Shadows" to (-100f..100f), "Whites" to (-100f..100f), "Blacks" to (-100f..100f), "Temperature" to (-100f..100f), "Tint" to (-100f..100f), "Saturation" to (-100f..100f), "Vibrance" to (-100f..100f), "Texture" to (-100f..100f), "Clarity" to (-100f..100f), "Dehaze" to (-100f..100f), "Vignette" to (-100f..100f), "Grain" to (0f..100f), "Fade" to (-100f..100f))
     private var cube:Lut?=null
     private val userLutDir:File by lazy { File(filesDir,"lut-library").apply { mkdirs() } }
     private val userXmpDir:File by lazy { File(filesDir,"xmp-library").apply { mkdirs() } }
@@ -157,9 +157,9 @@ class MainActivity : Activity() {
         root.addView(controlsScroll,LinearLayout.LayoutParams(-1,dp(230)))
 
         val groups=linkedMapOf(
-            "LIGHT" to adjustmentRanges.entries.take(7).toList(),
-            "COLOR" to adjustmentRanges.entries.drop(7).take(4).toList(),
-            "EFFECTS" to adjustmentRanges.entries.drop(11).toList()
+            "LIGHT" to listOf("Exposure","Brightness","Contrast","Highlights","Shadows","Whites","Blacks"),
+            "COLOR" to listOf("Temperature","Tint","Saturation","Vibrance"),
+            "EFFECTS" to listOf("Texture","Clarity","Dehaze","Vignette","Grain","Fade")
         )
         var activeCategory="LIGHT"
         fun renderCategory() {
@@ -167,11 +167,12 @@ class MainActivity : Activity() {
             controls.addView(text(activeCategory,12f,Color.rgb(170,181,196),true))
             controls.addView(text(
                 when(activeCategory) {
-                    "LIGHT" -> "Atur rentang cahaya dan kontras foto."
-                    "COLOR" -> "Atur keseimbangan putih dan intensitas warna."
-                    else -> "Sempurnakan karakter tampilan foto."
+                    "LIGHT" -> "Exposure, tonal range, highlights, and shadows."
+                    "COLOR" -> "White balance, color intensity, and vibrance."
+                    else -> "Texture, atmospheric contrast, vignette, and grain."
                 },12f,Color.rgb(135,145,160)))
-            groups[activeCategory]?.forEach { (name,range) ->
+            groups[activeCategory]?.forEach { name ->
+                val range=adjustmentRanges.getValue(name)
                 addAdjustmentControl(controls,name,range.start,range.endInclusive)
             }
         }
@@ -668,13 +669,12 @@ class MainActivity : Activity() {
         // Rebuild the selector and automatically open the first newly imported preset.
         refreshFilterList()
         val selectedCubeIndex=firstImportedName?.let { addedName ->
-            looks.size+bundledLuts.size+userLuts.indexOfFirst { it.name==addedName }
+            userLuts.indexOfFirst { it.name==addedName }.takeIf { it>=0 }?.let { looks.size+bundledLuts.size+it }
         }
         val selectedXmpIndex=firstXmpName?.let { addedName ->
-            xmpStartIndex+userXmps.indexOfFirst { it.name==addedName }
+            userXmps.indexOfFirst { it.name==addedName }.takeIf { it>=0 }?.let { xmpStartIndex+it }
         }
-        val selectedIndex=selectedCubeIndex?.takeIf { it>=looks.size+bundledLuts.size }
-            ?: selectedXmpIndex?.takeIf { it>=xmpStartIndex }
+        val selectedIndex=selectedCubeIndex ?: selectedXmpIndex
         if(selectedIndex!=null) {
             picker.setSelection(selectedIndex)
             selectedPresetPosition=selectedIndex
@@ -874,6 +874,11 @@ class MainActivity : Activity() {
         val whites = adj("Whites") / 100f
         val blacks = adj("Blacks") / 100f
         val vibrance = adj("Vibrance") / 100f
+        val texture = adj("Texture") / 100f
+        val clarity = adj("Clarity") / 100f
+        val dehaze = adj("Dehaze") / 100f
+        val vignette = adj("Vignette") / 100f
+        val grain = adj("Grain") / 100f
         val fade = adj("Fade") / 100f
         val w=src.width; val h=src.height
         val pixels=IntArray(w*h)
@@ -898,7 +903,9 @@ class MainActivity : Activity() {
                 val exposed = v * exposureGain + brightness
                 val lum = (exposed / 255f).coerceIn(0f, 1f)
                 val shaped = exposed + highlights * 70f * lum * lum + shadows * 65f * (1f-lum) * (1f-lum) + whites * 55f * lum * lum * lum + blacks * 45f * (1f-lum) * (1f-lum) * (1f-lum)
-                return ((shaped-128f)*contrast+128f).coerceIn(0f,255f)
+                val microContrast = 1f + clarity * 0.22f + texture * 0.12f
+                val hazeContrast = 1f + dehaze * 0.32f
+                return (((shaped-128f)*contrast*microContrast*hazeContrast+128f) - dehaze*18f).coerceIn(0f,255f)
             }
             val satBoost = (1f + vibrance * (1f - kotlin.math.abs(gray/127.5f-1f))).coerceIn(0f,2f)
             val tr=tone(nr)+temperature+tint
@@ -907,8 +914,17 @@ class MainActivity : Activity() {
             val lum=.299f*tr+.587f*tg+.114f*tb
             val sat=saturation*satBoost
             val f=(look.fade+fade*0.0035f).coerceIn(-0.3f,0.5f)
+            val px=(i%w).toFloat()/w.coerceAtLeast(1)-0.5f
+            val py=(i/w).toFloat()/h.coerceAtLeast(1)-0.5f
+            val radial=(px*px+py*py)*3.2f
+            val vignetteFactor=(1f-vignette*radial).coerceIn(0.35f,1.6f)
+            val noise=(((i*1103515245L+12345L) ushr 16).toInt() and 255)/127.5f-1f
+            val grainNoise=noise*grain*13f
             fun mix(a:Float,z:Float)=((a+(z-a)*amount).coerceIn(0f,255f)).toInt()
-            pixels[i]=Color.argb(Color.alpha(c),mix(r,(lum+(tr-lum)*sat)*(1-f)+128*f),mix(g,(lum+(tg-lum)*sat)*(1-f)+128*f),mix(b,(lum+(tb-lum)*sat)*(1-f)+128*f))
+            pixels[i]=Color.argb(Color.alpha(c),
+                mix(r,((lum+(tr-lum)*sat)*(1-f)+128*f)*vignetteFactor+grainNoise),
+                mix(g,((lum+(tg-lum)*sat)*(1-f)+128*f)*vignetteFactor+grainNoise),
+                mix(b,((lum+(tb-lum)*sat)*(1-f)+128*f)*vignetteFactor+grainNoise))
         }
         return Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply { setPixels(pixels,0,w,0,0,w,h) }
     }
