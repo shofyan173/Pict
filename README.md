@@ -4,8 +4,9 @@ Aplikasi Android native Kotlin untuk pengeditan foto offline.
 
 ## Fitur
 - Editor foto offline dengan tampilan gelap terinspirasi alur kerja Lightroom Mobile.
-- Panel Looks untuk 500 gaya filter parametrik, LUT bawaan, dan preset impor.
-- Panel Light: Exposure, Brightness, Contrast, Highlights, Shadows, Whites, dan Blacks.
+- Preset menggunakan LUT bawaan serta preset LUT/XMP yang diimpor pengguna; preset Aesthetic 1–500 telah dihapus.
+- Thumbnail preset dirender dari foto yang sedang diedit dan cache dipisahkan per foto.
+- Panel editor bergaya Lightroom: Light, Color, Color Mix, Effects, Detail, dan Optics. Beberapa panel lanjutan masih berupa kerangka UI dan belum memiliki kontrol pemrosesan.
 - Panel Color: Temperature, Tint, Saturation, Vibrance, dan Fade.
 - Impor LUT `.cube`, preset `.xmp`, dan ekstraksi metadata XMP dari `.dng` yang kompatibel.
 - Intensitas look, preview, dan ekspor JPG kualitas tinggi.
