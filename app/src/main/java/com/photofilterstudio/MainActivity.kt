@@ -49,8 +49,8 @@ class MainActivity : Activity() {
     private val parsedXmpCache=mutableMapOf<String,Look>()
     private val bundledLuts:List<String> by lazy { listAssetLuts("luts").sorted() }
     private val bundledCubeCache=mutableMapOf<String,Lut>()
-    private val xmpStartIndex:Int get() = looks.size + bundledLuts.size + userLuts.size
-    private fun filterNames():List<String> = looks.map { it.name } + bundledLuts.map { "LUT: " + it.substringAfterLast('/').removeSuffix(".cube") } + userLuts.map { it.nameWithoutExtension } + userXmps.map { it.nameWithoutExtension }
+    private val xmpStartIndex:Int get() = bundledLuts.size + userLuts.size
+    private fun filterNames():List<String> = bundledLuts.map { "LUT: " + it.substringAfterLast('/').removeSuffix(".cube") } + userLuts.map { it.nameWithoutExtension } + userXmps.map { it.nameWithoutExtension }
     private fun refreshFilterList(selectPosition:Int?=null) {
         picker.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,filterNames())
         if(selectPosition!=null && selectPosition in filterNames().indices) { picker.setSelection(selectPosition); selectedPresetPosition=selectPosition }
@@ -61,10 +61,7 @@ class MainActivity : Activity() {
         if(nested!=null && nested.isNotEmpty()) listAssetLuts(child)
         else if(name.endsWith(".cube",true)) listOf(child) else emptyList()
     }
-    private val looks:List<Look> by lazy { (0 until 500).map { i ->
-        Look("Aesthetic %03d".format(i+1), .82f+(i%9)*.045f, .55f+(i%13)*.065f,
-            ((i*7)%31-15)*1.1f, (i%8)*.012f)
-    } }
+    private val neutralLook=Look("Neutral",1f,1f,0f,0f)
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
@@ -279,8 +276,7 @@ class MainActivity : Activity() {
     private fun showPresetGallery() {
         val names=filterNames()
         val entries=mutableListOf<Pair<Int,String>>()
-        for(i in 0 until minOf(24,looks.size)) entries.add(i to names[i])
-        for(i in looks.size until names.size) entries.add(i to names[i])
+        for(i in names.indices) entries.add(i to names[i])
 
         val scroll=ScrollView(this)
         val grid=GridLayout(this).apply {
@@ -685,7 +681,7 @@ class MainActivity : Activity() {
                 try {
                     val isLut=entry.startsWith("LUT:")
                     val fileName=entry.substringAfter(':')
-                    val position=if(isLut) looks.size+bundledLuts.size+userLuts.indexOfFirst { it.name==fileName }
+                    val position=if(isLut) bundledLuts.size+userLuts.indexOfFirst { it.name==fileName }
                         else xmpStartIndex+userXmps.indexOfFirst { it.name==fileName }
                     if(position>=0) loadOrCreatePresetThumbnail(position,filterNames().getOrNull(position) ?: fileName)?.recycle()
                 } catch(_:Exception) { }
@@ -842,11 +838,11 @@ class MainActivity : Activity() {
                 file.inputStream().use { parseXmp(it) }
             }
         }
-        return looks.getOrElse(pos){looks[0]}
+        return neutralLook
     }
 
     private fun selectedLut(pos:Int):Lut? {
-        val index=pos-looks.size
+        val index=pos
         return when {
             index in bundledLuts.indices -> bundledCubeCache.getOrPut(bundledLuts[index]) {
                 assets.open(bundledLuts[index]).use { parseCube(it) }
