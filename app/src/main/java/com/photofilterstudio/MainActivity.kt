@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private val galleryToken=AtomicInteger(0)
     private var selectedPresetPosition=0
     private var saving=false
+    private var currentPhotoKey:String="no-photo"
     private val adjustments = linkedMapOf<String, Float>()
     private val adjustmentRanges = linkedMapOf("Exposure" to (-2f..2f), "Brightness" to (-100f..100f), "Contrast" to (-100f..100f), "Highlights" to (-100f..100f), "Shadows" to (-100f..100f), "Whites" to (-100f..100f), "Blacks" to (-100f..100f), "Temperature" to (-100f..100f), "Tint" to (-100f..100f), "Saturation" to (-100f..100f), "Vibrance" to (-100f..100f), "Texture" to (-100f..100f), "Clarity" to (-100f..100f), "Dehaze" to (-100f..100f), "Vignette" to (-100f..100f), "Grain" to (0f..100f), "Fade" to (-100f..100f))
     private var cube:Lut?=null
@@ -154,9 +155,12 @@ class MainActivity : Activity() {
         root.addView(controlsScroll,LinearLayout.LayoutParams(-1,dp(230)))
 
         val groups=linkedMapOf(
-            "LIGHT" to listOf("Exposure","Brightness","Contrast","Highlights","Shadows","Whites","Blacks"),
-            "COLOR" to listOf("Temperature","Tint","Saturation","Vibrance"),
-            "EFFECTS" to listOf("Texture","Clarity","Dehaze","Vignette","Grain","Fade")
+            "LIGHT" to listOf("Exposure","Contrast","Highlights","Shadows","Whites","Blacks"),
+            "COLOR" to listOf("Temperature","Tint","Vibrance","Saturation"),
+            "COLOR MIX" to emptyList(),
+            "EFFECTS" to listOf("Texture","Clarity","Dehaze","Vignette","Grain"),
+            "DETAIL" to emptyList(),
+            "OPTICS" to emptyList()
         )
         var activeCategory="LIGHT"
         fun renderCategory() {
@@ -164,16 +168,19 @@ class MainActivity : Activity() {
             controls.addView(text(activeCategory,12f,Color.rgb(170,181,196),true))
             controls.addView(text(
                 when(activeCategory) {
-                    "LIGHT" -> "Exposure, tonal range, highlights, and shadows."
-                    "COLOR" -> "White balance, color intensity, and vibrance."
-                    else -> "Texture, atmospheric contrast, vignette, and grain."
+                    "LIGHT" -> "Exposure and tonal range."
+                    "COLOR" -> "White balance and color intensity."
+                    "COLOR MIX" -> "Panel HSL per warna."
+                    "EFFECTS" -> "Texture, clarity, dehaze, vignette, and grain."
+                    "DETAIL" -> "Sharpening dan noise reduction."
+                    else -> "Lens correction dan chromatic aberration."
                 },12f,Color.rgb(135,145,160)))
             groups[activeCategory]?.forEach { name ->
                 val range=adjustmentRanges.getValue(name)
                 addAdjustmentControl(controls,name,range.start,range.endInclusive)
             }
         }
-        val categories=listOf("LIGHT","COLOR","EFFECTS")
+        val categories=listOf("LIGHT","COLOR","COLOR MIX","EFFECTS","DETAIL","OPTICS")
         categories.forEach { category ->
             val tab=action(category) {
                 activeCategory=category
@@ -243,10 +250,10 @@ class MainActivity : Activity() {
 
     private fun thumbnailCacheFile(position:Int,name:String):File {
         val identity=buildString {
-            append(name); append('|')
+            append(currentPhotoKey); append('|'); append(name); append('|')
             val file=when {
                 position>=xmpStartIndex -> userXmps.getOrNull(position-xmpStartIndex)
-                position>=looks.size+bundledLuts.size -> userLuts.getOrNull(position-looks.size-bundledLuts.size)
+                position>=bundledLuts.size -> userLuts.getOrNull(position-bundledLuts.size)
                 else -> null
             }
             if(file!=null) { append(file.lastModified()); append('|'); append(file.length()) }
@@ -263,14 +270,16 @@ class MainActivity : Activity() {
         if(target.exists()) {
             BitmapFactory.decodeFile(target.absolutePath)?.let { return it }
         }
-        val sample=createPresetSample()
+        val current=previewSource ?: source ?: return null
+        val scale=minOf(1f,320f/maxOf(current.width,current.height))
+        val small=Bitmap.createScaledBitmap(current,(current.width*scale).toInt().coerceAtLeast(1),(current.height*scale).toInt().coerceAtLeast(1),true)
         return try {
-            val rendered=render(sample,position,1f)
+            val rendered=render(small,position,1f)
             val thumb=Bitmap.createScaledBitmap(rendered,100,100,true)
-            rendered.recycle()
+            if(rendered!==small) rendered.recycle()
             target.outputStream().buffered().use { thumb.compress(Bitmap.CompressFormat.WEBP_LOSSY,78,it) }
             thumb
-        } finally { sample.recycle() }
+        } finally { if(small!==current) small.recycle() }
     }
 
     private fun showPresetGallery() {
@@ -373,6 +382,7 @@ class MainActivity : Activity() {
                     previewSource?.takeIf { it !== bitmap && it !== source }?.recycle()
                     output?.takeIf { it !== bitmap && it !== source && it !== previewSource }?.recycle()
                     source=cropped;previewSource=makePreview(cropped);output=null
+                    currentPhotoKey=currentPhotoKey+"|crop:"+cropped.width+"x"+cropped.height+":"+System.currentTimeMillis()
                     renderToken.incrementAndGet();image.setImageBitmap(previewSource)
                     dialog.dismiss()
                     label.text="Crop diterapkan: \${cropped.width} × \${cropped.height}"
@@ -453,6 +463,7 @@ class MainActivity : Activity() {
                 mainHandler.post {
                     if(isFinishing || isDestroyed) { rotated.recycle(); return@post }
                     source=rotated
+                    currentPhotoKey=currentPhotoKey+"|rotate:"+System.currentTimeMillis()
                     previewSource=makePreview(rotated)
                     output?.takeIf { it!==current && it!==previewSource }?.recycle()
                     if(current!==previewSource) current.recycle()
@@ -553,6 +564,7 @@ class MainActivity : Activity() {
                             previewSource?.takeIf { it!==source }?.recycle()
                             output?.takeIf { it!==source && it!==previewSource }?.recycle()
                             source=decoded
+                            currentPhotoKey=uri.toString()
                             previewSource=makePreview(decoded)
                             output=null
                             image.setImageBitmap(previewSource)
@@ -665,7 +677,7 @@ class MainActivity : Activity() {
         // Rebuild the selector and automatically open the first newly imported preset.
         refreshFilterList()
         val selectedCubeIndex=firstImportedName?.let { addedName ->
-            userLuts.indexOfFirst { it.name==addedName }.takeIf { it>=0 }?.let { looks.size+bundledLuts.size+it }
+            userLuts.indexOfFirst { it.name==addedName }.takeIf { it>=0 }?.let { bundledLuts.size+it }
         }
         val selectedXmpIndex=firstXmpName?.let { addedName ->
             userXmps.indexOfFirst { it.name==addedName }.takeIf { it>=0 }?.let { xmpStartIndex+it }
@@ -698,7 +710,7 @@ class MainActivity : Activity() {
     }
 
     private fun deleteSelectedUserLut() {
-        val index=picker.selectedItemPosition-looks.size-bundledLuts.size
+        val index=picker.selectedItemPosition-bundledLuts.size
         val file=userLuts.getOrNull(index) ?: return
         if(file.delete()) {
             bundledCubeCache.remove(file.absolutePath)
@@ -833,7 +845,7 @@ class MainActivity : Activity() {
 
     private fun selectedLook(pos:Int):Look {
         if(pos>=xmpStartIndex) {
-            val file=userXmps.getOrNull(pos-xmpStartIndex) ?: return looks[0]
+            val file=userXmps.getOrNull(pos-xmpStartIndex) ?: return neutralLook
             return parsedXmpCache.getOrPut(file.absolutePath) {
                 file.inputStream().use { parseXmp(it) }
             }
