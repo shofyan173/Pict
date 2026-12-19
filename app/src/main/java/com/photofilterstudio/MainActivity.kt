@@ -68,93 +68,83 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(12,14,17)
-        window.navigationBarColor = Color.rgb(12,14,17)
-        window.decorView.systemUiVisibility = 0
+        window.statusBarColor=Color.rgb(8,9,11)
+        window.navigationBarColor=Color.rgb(8,9,11)
+        window.decorView.systemUiVisibility=0
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(16,18,22))
+        val root=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(15,16,18))
         }
-        fun text(value:String, size:Float=14f, color:Int=Color.WHITE, bold:Boolean=false) =
-            TextView(this).apply {
-                text=value; textSize=size; setTextColor(color)
-                if(bold) setTypeface(null, android.graphics.Typeface.BOLD)
-            }
-        fun action(label:String, callback:()->Unit) = TextView(this).apply {
-            text=label; textSize=13f; gravity=Gravity.CENTER
-            setTextColor(Color.WHITE); setPadding(dp(12),dp(10),dp(12),dp(10))
-            setOnClickListener { callback() }
+        fun text(value:String,size:Float=13f,color:Int=Color.WHITE,bold:Boolean=false)=TextView(this).apply {
+            text=value;textSize=size;setTextColor(color)
+            if(bold)setTypeface(null,android.graphics.Typeface.BOLD)
         }
-
-        // Compact Lightroom-inspired top bar.
-        val top = LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
-            setPadding(dp(12),dp(4),dp(12),dp(4))
+        fun action(value:String,callback:()->Unit)=TextView(this).apply {
+            text=value;textSize=13f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)
+            setPadding(dp(10),dp(8),dp(10),dp(8));isClickable=true
+            setOnClickListener{callback()}
         }
-        top.addView(action("‹") { finish() }, LinearLayout.LayoutParams(dp(42),dp(48)))
-        top.addView(text("PHOTO FILTER STUDIO",14f,Color.WHITE,true),
-            LinearLayout.LayoutParams(0,dp(48),1f))
-        top.addView(action("RESET") { resetAdjustments() }, LinearLayout.LayoutParams(dp(58),dp(48)))
-        top.addView(action("SIMPAN") { save() }, LinearLayout.LayoutParams(dp(68),dp(48)))
+        val top=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+            setPadding(dp(8),dp(2),dp(8),dp(2));setBackgroundColor(Color.rgb(15,16,18))
+        }
+        top.addView(action("‹"){finish()},LinearLayout.LayoutParams(dp(42),dp(46)))
+        top.addView(text("Photo Filter Studio",15f,Color.WHITE,true),LinearLayout.LayoutParams(0,dp(46),1f))
+        top.addView(action("↶"){resetAdjustments()},LinearLayout.LayoutParams(dp(42),dp(46)))
+        top.addView(action("＋"){choose(10,"image/*")},LinearLayout.LayoutParams(dp(42),dp(46)))
+        top.addView(action("✓"){save()},LinearLayout.LayoutParams(dp(42),dp(46)))
         root.addView(top)
 
-        val photoStage = FrameLayout(this).apply {
-            setBackgroundColor(Color.rgb(7,8,10))
-        }
-        image = ImageView(this).apply {
+        val photoStage=FrameLayout(this).apply { setBackgroundColor(Color.rgb(5,6,7)) }
+        image=ImageView(this).apply {
             scaleType=ImageView.ScaleType.FIT_CENTER
-            contentDescription="Pratinjau foto. Tekan dan tahan untuk membandingkan foto asli."
-            setOnTouchListener { _, event ->
-                when(event.action) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        source?.let { renderToken.incrementAndGet(); setImageBitmap(it) }
-                        true
-                    }
-                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                        if(source!=null) applyFilter()
-                        true
-                    }
-                    else -> true
+            contentDescription="Pratinjau foto; tekan dan tahan untuk membandingkan foto asli"
+            setOnTouchListener{_,event->
+                when(event.action){
+                    android.view.MotionEvent.ACTION_DOWN->{source?.let{renderToken.incrementAndGet();setImageBitmap(it)};true}
+                    android.view.MotionEvent.ACTION_UP,android.view.MotionEvent.ACTION_CANCEL->{if(source!=null)applyFilter();true}
+                    else->true
                 }
             }
         }
         photoStage.addView(image,FrameLayout.LayoutParams(-1,-1))
         root.addView(photoStage,LinearLayout.LayoutParams(-1,0,1f))
 
-        label=text("Pilih foto untuk mulai mengedit",12f,Color.rgb(165,172,184))
-        label.setPadding(dp(16),dp(7),dp(16),dp(7))
-        root.addView(label)
+        label=text("Pilih foto untuk mulai mengedit",11f,Color.rgb(160,164,170))
+        label.gravity=Gravity.CENTER_VERTICAL
+        label.setPadding(dp(14),dp(4),dp(14),dp(4))
+        root.addView(label,LinearLayout.LayoutParams(-1,dp(26)))
 
         val importRow=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL; setPadding(dp(12),dp(4),dp(12),dp(8))
+            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL
+            setPadding(dp(10),dp(2),dp(10),dp(5));setBackgroundColor(Color.rgb(19,20,22))
         }
-        val pick=primaryButton("＋  PILIH FOTO") { choose(10,"image/*") }
-        importRow.addView(pick,LinearLayout.LayoutParams(0,dp(46),1f).apply { rightMargin=dp(6) })
-        val import=secondaryButton("IMPOR LUT / XMP") { choose(11,"*/*") }
-        importRow.addView(import,LinearLayout.LayoutParams(0,dp(46),1f).apply { leftMargin=dp(6) })
+        val pick=action("＋  Tambah foto"){choose(10,"image/*")}
+        importRow.addView(pick,LinearLayout.LayoutParams(0,dp(38),1f))
+        val import=action("⇧  Impor LUT / XMP"){choose(11,"*/*")}
+        importRow.addView(import,LinearLayout.LayoutParams(0,dp(38),1f))
         root.addView(importRow)
 
         val categoryStrip=HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled=false
-            setBackgroundColor(Color.rgb(23,26,31))
+            setBackgroundColor(Color.rgb(24,25,28))
         }
         val categoryRow=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL; setPadding(dp(8),dp(4),dp(8),dp(4))
+            orientation=LinearLayout.HORIZONTAL;setPadding(dp(6),dp(2),dp(6),dp(2))
         }
         categoryStrip.addView(categoryRow)
-        root.addView(categoryStrip)
+        root.addView(categoryStrip,LinearLayout.LayoutParams(-1,dp(48)))
 
         val controlsScroll=ScrollView(this).apply {
-            isFillViewport=true
-            setBackgroundColor(Color.rgb(23,26,31))
+            isFillViewport=true;setBackgroundColor(Color.rgb(24,25,28))
         }
         val controls=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            setPadding(dp(18),dp(10),dp(18),dp(16))
+            setPadding(dp(16),dp(8),dp(16),dp(12))
         }
         controlsScroll.addView(controls)
-        root.addView(controlsScroll,LinearLayout.LayoutParams(-1,dp(230)))
+        root.addView(controlsScroll,LinearLayout.LayoutParams(-1,dp(174)))
 
         val groups=linkedMapOf(
             "LIGHT" to listOf("Exposure","Contrast","Highlights","Shadows","Whites","Blacks"),
@@ -164,66 +154,77 @@ class MainActivity : Activity() {
             "DETAIL" to listOf("Sharpening","Noise Reduction"),
             "OPTICS" to listOf("Lens Shading","CA Reduction")
         )
+        val categoryIcons=mapOf("LIGHT" to "☼","COLOR" to "◉","COLOR MIX" to "◌","EFFECTS" to "✧","DETAIL" to "▤","OPTICS" to "◎")
         var activeCategory="LIGHT"
-        fun renderCategory() {
+        fun renderCategory(){
             controls.removeAllViews()
-            controls.addView(text(activeCategory,12f,Color.rgb(170,181,196),true))
-            controls.addView(text(
-                when(activeCategory) {
-                    "LIGHT" -> "Exposure and tonal range."
-                    "COLOR" -> "White balance and color intensity."
-                    "COLOR MIX" -> "Panel HSL per warna."
-                    "EFFECTS" -> "Texture, clarity, dehaze, vignette, and grain."
-                    "DETAIL" -> "Sharpening dan noise reduction."
-                    else -> "Koreksi shading lensa dan pengurangan chromatic aberration."
-                },12f,Color.rgb(135,145,160)))
-            groups[activeCategory]?.forEach { name ->
+            controls.addView(text(activeCategory,11f,Color.rgb(190,193,199),true))
+            controls.addView(text(when(activeCategory){
+                "LIGHT"->"Atur pencahayaan dan rentang tonal."
+                "COLOR"->"Atur suhu warna, tint, dan intensitas."
+                "COLOR MIX"->"Kontrol HSL per warna akan ditambahkan pada panel ini."
+                "EFFECTS"->"Atur tekstur, kejernihan, haze, vignette, dan grain."
+                "DETAIL"->"Atur ketajaman dan pengurangan noise."
+                else->"Koreksi shading lensa dan chromatic aberration."
+            },11f,Color.rgb(139,143,150)))
+            groups[activeCategory]?.forEach{name->
                 val range=adjustmentRanges.getValue(name)
                 addAdjustmentControl(controls,name,range.start,range.endInclusive)
             }
         }
         val categories=listOf("LIGHT","COLOR","COLOR MIX","EFFECTS","DETAIL","OPTICS")
-        categories.forEach { category ->
-            val tab=action(category) {
-                activeCategory=category
-                renderCategory()
-                categories.forEachIndexed { index,name ->
-                    (categoryRow.getChildAt(index) as? TextView)?.setTextColor(
-                        if(name==activeCategory) Color.WHITE else Color.rgb(135,145,160))
+        categories.forEach{category->
+            val tab=LinearLayout(this).apply{
+                orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER
+                setPadding(dp(11),dp(2),dp(11),dp(2));isClickable=true
+            }
+            val glyph=text(categoryIcons[category]?: "◦",19f,if(category==activeCategory)Color.WHITE else Color.rgb(145,148,154))
+            glyph.gravity=Gravity.CENTER
+            val caption=text(category,9f,if(category==activeCategory)Color.WHITE else Color.rgb(145,148,154),category==activeCategory)
+            caption.gravity=Gravity.CENTER
+            tab.addView(glyph);tab.addView(caption)
+            tab.setOnClickListener{
+                activeCategory=category;renderCategory()
+                for(i in 0 until categoryRow.childCount){
+                    val item=categoryRow.getChildAt(i) as? LinearLayout ?: continue
+                    val selected=categories[i]==activeCategory
+                    (item.getChildAt(0) as? TextView)?.setTextColor(if(selected)Color.WHITE else Color.rgb(145,148,154))
+                    (item.getChildAt(1) as? TextView)?.apply{setTextColor(if(selected)Color.WHITE else Color.rgb(145,148,154));setTypeface(null,if(selected)android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)}
                 }
             }
-            tab.setTextColor(if(category==activeCategory) Color.WHITE else Color.rgb(135,145,160))
-            categoryRow.addView(tab)
+            categoryRow.addView(tab,LinearLayout.LayoutParams(dp(76),dp(44)))
         }
         renderCategory()
 
-        val bottom=LinearLayout(this).apply {
-            orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER
-            setBackgroundColor(Color.rgb(12,14,17))
+        val bottom=LinearLayout(this).apply{
+            orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER
+            setBackgroundColor(Color.rgb(10,11,13));setPadding(dp(3),dp(3),dp(3),dp(3))
         }
-        fun bottomItem(title:String,callback:()->Unit) {
-            val item=action(title,callback)
-            bottom.addView(item,LinearLayout.LayoutParams(0,dp(58),1f))
+        fun bottomItem(glyph:String,title:String,callback:()->Unit){
+            val item=LinearLayout(this).apply{
+                orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER
+                setPadding(dp(3),dp(2),dp(3),dp(2));isClickable=true
+            }
+            item.addView(text(glyph,20f,Color.WHITE),LinearLayout.LayoutParams(-1,dp(27)))
+            item.addView(text(title,10f,Color.rgb(205,207,211)),LinearLayout.LayoutParams(-1,dp(18)))
+            item.setOnClickListener{callback()}
+            bottom.addView(item,LinearLayout.LayoutParams(0,dp(50),1f))
         }
-        bottomItem("EDIT") {
+        bottomItem("☷","Edit"){
             categoryStrip.visibility=android.view.View.VISIBLE
             controlsScroll.visibility=android.view.View.VISIBLE
             renderCategory()
         }
-        bottomItem("PRESET") {
-            showPresetGallery()
-        }
-        bottomItem("CROP") {
-            showCropEditor()
-        }
+        bottomItem("✦","Preset"){showPresetGallery()}
+        bottomItem("▣","Crop"){showCropEditor()}
+        bottomItem("⇧","Impor"){choose(11,"*/*")}
         root.addView(bottom)
         editorRoot=root
         setContentView(root)
 
-        // Keep the existing filter engine and preset library available to the new editor.
         picker=Spinner(this)
         picker.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,filterNames())
-        strength=SeekBar(this).apply { max=100; progress=100 }
+        strength=SeekBar(this).apply{max=100;progress=100}
     }
 
     private fun thumbnailCacheFile(position:Int,name:String):File {
