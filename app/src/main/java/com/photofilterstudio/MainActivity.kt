@@ -25,6 +25,8 @@ data class Look(val name:String, val contrast:Float, val saturation:Float, val w
 data class Lut(val size:Int, val rgb:List<FloatArray>)
 
 class MainActivity : Activity() {
+    private lateinit var editorRoot:android.view.View
+    private var showingPresetPage=false
     private lateinit var image:ImageView
     private lateinit var label:TextView
     private lateinit var picker:Spinner
@@ -41,7 +43,7 @@ class MainActivity : Activity() {
     private var saving=false
     private var currentPhotoKey:String="no-photo"
     private val adjustments = linkedMapOf<String, Float>()
-    private val adjustmentRanges = linkedMapOf("Exposure" to (-2f..2f), "Brightness" to (-100f..100f), "Contrast" to (-100f..100f), "Highlights" to (-100f..100f), "Shadows" to (-100f..100f), "Whites" to (-100f..100f), "Blacks" to (-100f..100f), "Temperature" to (-100f..100f), "Tint" to (-100f..100f), "Saturation" to (-100f..100f), "Vibrance" to (-100f..100f), "Texture" to (-100f..100f), "Clarity" to (-100f..100f), "Dehaze" to (-100f..100f), "Vignette" to (-100f..100f), "Grain" to (0f..100f), "Fade" to (-100f..100f))
+    private val adjustmentRanges = linkedMapOf("Exposure" to (-2f..2f), "Brightness" to (-100f..100f), "Contrast" to (-100f..100f), "Highlights" to (-100f..100f), "Shadows" to (-100f..100f), "Whites" to (-100f..100f), "Blacks" to (-100f..100f), "Temperature" to (-100f..100f), "Tint" to (-100f..100f), "Saturation" to (-100f..100f), "Vibrance" to (-100f..100f), "Texture" to (-100f..100f), "Clarity" to (-100f..100f), "Dehaze" to (-100f..100f), "Vignette" to (-100f..100f), "Grain" to (0f..100f), "Fade" to (-100f..100f), "Sharpening" to (0f..100f), "Noise Reduction" to (0f..100f), "Lens Shading" to (0f..100f), "CA Reduction" to (0f..100f))
     private var cube:Lut?=null
     private val userLutDir:File by lazy { File(filesDir,"lut-library").apply { mkdirs() } }
     private val userXmpDir:File by lazy { File(filesDir,"xmp-library").apply { mkdirs() } }
@@ -159,8 +161,8 @@ class MainActivity : Activity() {
             "COLOR" to listOf("Temperature","Tint","Vibrance","Saturation"),
             "COLOR MIX" to emptyList(),
             "EFFECTS" to listOf("Texture","Clarity","Dehaze","Vignette","Grain"),
-            "DETAIL" to emptyList(),
-            "OPTICS" to emptyList()
+            "DETAIL" to listOf("Sharpening","Noise Reduction"),
+            "OPTICS" to listOf("Lens Shading","CA Reduction")
         )
         var activeCategory="LIGHT"
         fun renderCategory() {
@@ -173,7 +175,7 @@ class MainActivity : Activity() {
                     "COLOR MIX" -> "Panel HSL per warna."
                     "EFFECTS" -> "Texture, clarity, dehaze, vignette, and grain."
                     "DETAIL" -> "Sharpening dan noise reduction."
-                    else -> "Lens correction dan chromatic aberration."
+                    else -> "Koreksi shading lensa dan pengurangan chromatic aberration."
                 },12f,Color.rgb(135,145,160)))
             groups[activeCategory]?.forEach { name ->
                 val range=adjustmentRanges.getValue(name)
@@ -215,6 +217,7 @@ class MainActivity : Activity() {
             showCropEditor()
         }
         root.addView(bottom)
+        editorRoot=root
         setContentView(root)
 
         // Keep the existing filter engine and preset library available to the new editor.
@@ -259,24 +262,51 @@ class MainActivity : Activity() {
 
     private fun showPresetGallery() {
         val names=filterNames()
-        val entries=mutableListOf<Pair<Int,String>>()
-        for(i in names.indices) entries.add(i to names[i])
-
-        val scroll=ScrollView(this)
+        if(source==null) { label.text="Pilih foto dahulu sebelum memilih preset"; return }
+        showingPresetPage=true
+        val page=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(16,18,22))
+            setPadding(dp(12),dp(8),dp(12),dp(8))
+        }
+        val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        header.addView(actionButton("‹  KEMBALI") {
+            showingPresetPage=false
+            setContentView(editorRoot)
+        },LinearLayout.LayoutParams(dp(120),dp(48)))
+        val heading=TextView(this).apply {
+            text="PILIH PRESET"; textSize=16f; setTextColor(Color.WHITE)
+            setTypeface(null,android.graphics.Typeface.BOLD); gravity=Gravity.CENTER
+        }
+        header.addView(heading,LinearLayout.LayoutParams(0,dp(48),1f))
+        page.addView(header)
+        val intensityRow=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(6),dp(8),dp(6),dp(8)) }
+        val intensityTitle=TextView(this).apply {
+            text="INTENSITAS PRESET  ${strength.progress}%"; textSize=13f
+            setTextColor(Color.rgb(230,233,238))
+        }
+        intensityRow.addView(intensityTitle)
+        strength.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar:SeekBar?,progress:Int,fromUser:Boolean) {
+                intensityTitle.text="INTENSITAS PRESET  ${progress}%"
+                if(source!=null) applyFilter()
+            }
+            override fun onStartTrackingTouch(bar:SeekBar?) {}
+            override fun onStopTrackingTouch(bar:SeekBar?) {}
+        })
+        intensityRow.addView(strength,LinearLayout.LayoutParams(-1,dp(42)))
+        page.addView(intensityRow)
+        val scroll=ScrollView(this).apply { isFillViewport=true }
         val grid=GridLayout(this).apply {
             columnCount=3
-            setPadding(dp(8),dp(8),dp(8),dp(8))
+            setPadding(dp(3),dp(5),dp(3),dp(8))
             useDefaultMargins=false
         }
         scroll.addView(grid)
-        val dialog=android.app.AlertDialog.Builder(this)
-            .setTitle("Pilih Preset")
-            .setView(scroll)
-            .setNegativeButton("TUTUP",null)
-            .create()
+        page.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         val cards=mutableListOf<Triple<Int,String,ImageView>>()
         val thisGalleryToken=galleryToken.incrementAndGet()
-        entries.forEach { (position,name) ->
+        names.forEachIndexed { position,name ->
             val card=LinearLayout(this).apply {
                 orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
                 setPadding(dp(5),dp(5),dp(5),dp(7))
@@ -288,9 +318,9 @@ class MainActivity : Activity() {
             val thumb=ImageView(this).apply {
                 scaleType=ImageView.ScaleType.CENTER_CROP
                 setBackgroundColor(Color.rgb(20,22,26))
-                contentDescription="Contoh preset $name"
+                contentDescription="Pratinjau preset $name pada foto aktif"
             }
-            card.addView(thumb,LinearLayout.LayoutParams(-1,dp(82)))
+            card.addView(thumb,LinearLayout.LayoutParams(-1,dp(92)))
             val caption=TextView(this).apply {
                 text=name.removePrefix("LUT: "); textSize=10f; gravity=Gravity.CENTER
                 maxLines=2; ellipsize=android.text.TextUtils.TruncateAt.END
@@ -298,44 +328,44 @@ class MainActivity : Activity() {
             }
             card.addView(caption,LinearLayout.LayoutParams(-1,dp(34)))
             card.setOnClickListener {
-                picker.setSelection(position); selectedPresetPosition=position
-                applyFilter(); dialog.dismiss()
+                picker.setSelection(position)
+                selectedPresetPosition=position
+                applyFilter()
+                showingPresetPage=false
+                setContentView(editorRoot)
             }
-            val params=GridLayout.LayoutParams().apply {
-                width=0; height=dp(128)
+            grid.addView(card,GridLayout.LayoutParams().apply {
+                width=0; height=dp(136)
                 columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f)
                 setMargins(dp(4),dp(4),dp(4),dp(4))
-            }
-            grid.addView(card,params)
+            })
             cards.add(Triple(position,name,thumb))
         }
-
-        dialog.setOnDismissListener { galleryToken.incrementAndGet() }
-        dialog.setOnShowListener {
-            // Display persistent thumbnails immediately; generate only cache misses.
-            cards.forEach { (position,name,view) ->
+        setContentView(page)
+        cards.forEach { (position,name,view) ->
+            val cached=thumbnailCacheFile(position,name)
+            if(cached.exists()) BitmapFactory.decodeFile(cached.absolutePath)?.let { view.setImageBitmap(it) }
+        }
+        thumbnailWorker.execute {
+            for((position,name,view) in cards) {
+                if(thisGalleryToken!=galleryToken.get() || !showingPresetPage || isFinishing || isDestroyed) break
                 val cached=thumbnailCacheFile(position,name)
-                if(cached.exists()) BitmapFactory.decodeFile(cached.absolutePath)?.let { view.setImageBitmap(it) }
-            }
-            thumbnailWorker.execute {
-                for ((position,name,view) in cards) {
-                    if(thisGalleryToken!=galleryToken.get() || !dialog.isShowing || isFinishing || isDestroyed) break
-                    val cached=thumbnailCacheFile(position,name)
-                    if(cached.exists()) continue
-                    try {
-                        val bitmap=loadOrCreatePresetThumbnail(position,name) ?: continue
-                        mainHandler.post {
-                            if(thisGalleryToken!=galleryToken.get() || !dialog.isShowing || isFinishing || isDestroyed) {
-                                bitmap.recycle()
-                            } else view.setImageBitmap(bitmap)
-                        }
-                    } catch(_:Exception) { }
-                }
+                if(cached.exists()) continue
+                try {
+                    val bitmap=loadOrCreatePresetThumbnail(position,name) ?: continue
+                    mainHandler.post {
+                        if(thisGalleryToken!=galleryToken.get() || !showingPresetPage || isFinishing || isDestroyed) bitmap.recycle()
+                        else view.setImageBitmap(bitmap)
+                    }
+                } catch(_:Exception) {}
             }
         }
-        dialog.show()
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels*.94f).toInt(),
-            (resources.displayMetrics.heightPixels*.82f).toInt())
+    }
+
+    private fun actionButton(title:String, callback:()->Unit)=TextView(this).apply {
+        text=title; textSize=13f; gravity=Gravity.CENTER
+        setTextColor(Color.WHITE); setPadding(dp(8),dp(8),dp(8),dp(8))
+        setOnClickListener { callback() }
     }
 
     private fun resetAdjustments() {
@@ -863,6 +893,10 @@ class MainActivity : Activity() {
         val vignette = adj("Vignette") / 100f
         val grain = adj("Grain") / 100f
         val fade = adj("Fade") / 100f
+        val sharpening=adj("Sharpening")/100f
+        val noiseReduction=adj("Noise Reduction")/100f
+        val lensShading=adj("Lens Shading")/100f
+        val caReduction=adj("CA Reduction")/100f
         val w=src.width; val h=src.height
         val pixels=IntArray(w*h)
         src.getPixels(pixels,0,w,0,0,w,h)
@@ -870,7 +904,20 @@ class MainActivity : Activity() {
             if(expectedToken!=null && (i and 16383)==0 && expectedToken!=renderToken.get())
                 throw java.util.concurrent.CancellationException("Preview diperbarui")
             val c=pixels[i]
+            val x=i%w; val y=i/w
+            fun channelAt(xx:Int,yy:Int,channel:Int):Float {
+                val q=pixels[yy.coerceIn(0,h-1)*w+xx.coerceIn(0,w-1)]
+                return when(channel) { 0->Color.red(q).toFloat(); 1->Color.green(q).toFloat(); else->Color.blue(q).toFloat() }
+            }
             val r=Color.red(c).toFloat(); val g=Color.green(c).toFloat(); val b=Color.blue(c).toFloat()
+            val localR=(channelAt(x-1,y,0)+channelAt(x+1,y,0)+channelAt(x,y-1,0)+channelAt(x,y+1,0))*0.25f
+            val localG=(channelAt(x-1,y,1)+channelAt(x+1,y,1)+channelAt(x,y-1,1)+channelAt(x,y+1,1))*0.25f
+            val localB=(channelAt(x-1,y,2)+channelAt(x+1,y,2)+channelAt(x,y-1,2)+channelAt(x,y+1,2))*0.25f
+            val detailR=(r+(r-localR)*sharpening*1.4f)*(1f-noiseReduction*0.18f)+localR*noiseReduction*0.18f
+            val detailG=(g+(g-localG)*sharpening*1.4f)*(1f-noiseReduction*0.18f)+localG*noiseReduction*0.18f
+            val detailB=(b+(b-localB)*sharpening*1.4f)*(1f-noiseReduction*0.18f)+localB*noiseReduction*0.18f
+            val correctedR=detailR*(1f-caReduction*0.05f)+channelAt(x-1,y,0)*caReduction*0.05f
+            val correctedB=detailB*(1f-caReduction*0.05f)+channelAt(x+1,y,2)*caReduction*0.05f
             val rgb=lut?.let { l ->
                 val n=l.size
                 val ri=(r/255f*(n-1)).toInt().coerceIn(0,n-1)
@@ -901,13 +948,14 @@ class MainActivity : Activity() {
             val py=(i/w).toFloat()/h.coerceAtLeast(1)-0.5f
             val radial=(px*px+py*py)*3.2f
             val vignetteFactor=(1f-vignette*radial).coerceIn(0.35f,1.6f)
+            val lensFactor=(1f+lensShading*radial*0.12f).coerceIn(1f,1.35f)
             val noise=(((i*1103515245L+12345L) ushr 16).toInt() and 255)/127.5f-1f
             val grainNoise=noise*grain*13f
             fun mix(a:Float,z:Float)=((a+(z-a)*amount).coerceIn(0f,255f)).toInt()
             pixels[i]=Color.argb(Color.alpha(c),
-                mix(r,((lum+(tr-lum)*sat)*(1-f)+128*f)*vignetteFactor+grainNoise),
-                mix(g,((lum+(tg-lum)*sat)*(1-f)+128*f)*vignetteFactor+grainNoise),
-                mix(b,((lum+(tb-lum)*sat)*(1-f)+128*f)*vignetteFactor+grainNoise))
+                mix(r,((lum+(correctedR-lum)*sat)*(1-f)+128*f)*vignetteFactor*lensFactor+grainNoise),
+                mix(g,((lum+(detailG-lum)*sat)*(1-f)+128*f)*vignetteFactor*lensFactor+grainNoise),
+                mix(b,((lum+(correctedB-lum)*sat)*(1-f)+128*f)*vignetteFactor*lensFactor+grainNoise))
         }
         return Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888).apply { setPixels(pixels,0,w,0,0,w,h) }
     }
@@ -964,6 +1012,15 @@ class MainActivity : Activity() {
                 mainHandler.post { saving=false; label.text="Gagal menyimpan: ${e.message}" }
             }
         }
+    }
+
+    @Deprecated("Back navigation compatibility")
+    override fun onBackPressed() {
+        if(showingPresetPage) {
+            showingPresetPage=false
+            galleryToken.incrementAndGet()
+            setContentView(editorRoot)
+        } else super.onBackPressed()
     }
 
     override fun onDestroy() {
