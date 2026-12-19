@@ -900,13 +900,14 @@ class MainActivity : Activity() {
         val w=src.width; val h=src.height
         val pixels=IntArray(w*h)
         src.getPixels(pixels,0,w,0,0,w,h)
+        val originalPixels=pixels.copyOf()
         for(i in pixels.indices) {
             if(expectedToken!=null && (i and 16383)==0 && expectedToken!=renderToken.get())
                 throw java.util.concurrent.CancellationException("Preview diperbarui")
-            val c=pixels[i]
+            val c=originalPixels[i]
             val x=i%w; val y=i/w
             fun channelAt(xx:Int,yy:Int,channel:Int):Float {
-                val q=pixels[yy.coerceIn(0,h-1)*w+xx.coerceIn(0,w-1)]
+                val q=originalPixels[yy.coerceIn(0,h-1)*w+xx.coerceIn(0,w-1)]
                 return when(channel) { 0->Color.red(q).toFloat(); 1->Color.green(q).toFloat(); else->Color.blue(q).toFloat() }
             }
             val r=Color.red(c).toFloat(); val g=Color.green(c).toFloat(); val b=Color.blue(c).toFloat()
